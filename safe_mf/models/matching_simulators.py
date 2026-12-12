@@ -388,7 +388,8 @@ class GlobalVehicleSimulator:
 		upper_bound_y = self.linspace_y[cells_y + 1] - y
 		lower_bound = np.column_stack([lower_bound_x, lower_bound_y])
 		upper_bound = np.column_stack([upper_bound_x, upper_bound_y])
-		self.vehicles[available, -2:] += truncnorm(lower_bound, upper_bound, 0, self.cruising_std).rvs()
+		# Xun Li let Claude modify (2026-12-12): scipy truncnorm takes bounds in standard deviations, so divide them by the scale.
+		self.vehicles[available, -2:] += truncnorm(lower_bound / self.cruising_std, upper_bound / self.cruising_std, 0, self.cruising_std).rvs()
 		
 
 class LocalMatchingProcess:
@@ -673,10 +674,12 @@ class LocalVehicleSimulator:
 		cells_x = self.cells_x[self.available]
 		lower_bound_x = self.linspace_x[cells_x] - x
 		upper_bound_x = self.linspace_x[cells_x + 1] - x
-		self.vehicles[self.available, -2] += truncnorm(lower_bound_x, upper_bound_x, 0, self.cruising_std).rvs()
+		# Xun Li let Claude modify (2026-12-12): scipy truncnorm takes bounds in standard deviations, so divide them by the scale.
+		self.vehicles[self.available, -2] += truncnorm(lower_bound_x / self.cruising_std, upper_bound_x / self.cruising_std, 0, self.cruising_std).rvs()
 		y = self.vehicles[self.available, -1]
 		cells_y = self.cells_y[self.available]
 		lower_bound_y = self.linspace_y[cells_y] - y
 		upper_bound_y = self.linspace_y[cells_y + 1] - y
-		self.vehicles[self.available, -1] += truncnorm(lower_bound_y, upper_bound_y, 0, self.cruising_std).rvs()
+		# Xun Li let Claude modify (2026-12-12): scipy truncnorm takes bounds in standard deviations, so divide them by the scale.
+		self.vehicles[self.available, -1] += truncnorm(lower_bound_y / self.cruising_std, upper_bound_y / self.cruising_std, 0, self.cruising_std).rvs()
 
