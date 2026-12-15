@@ -1,0 +1,25 @@
+# Xun Li let Claude modify (2026-12-15): new file. Ignore generated files, so git tracks only source.
+
+# Melbourne demand data, rebuilt by adapters/mel_dataset.py
+# Xun Li let Claude modify (2026-12-15): the two comments name the current adapters scripts.
+/data/
+
+# Training and evaluation outputs of safe_mf/main.py and adapters/mel_simulator.py (the configs' logdir / eval_logdir)
+/mel_*/
+/mfc_training/
+/mfrl_training/
+/mfc_eval/
+/mfrl_eval/
+/dummy_eval/
+/static_lp_eval/
+/real_time_lp_eval/
+wandb/
+
+# Python and Jupyter
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
