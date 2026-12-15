@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-15): new file, design of the three-population feeder fleet (shuttle, car, e-scooter)
+     with seats as supply, battery swap and log-barrier constraints, compared with Jusup et al. (2026). -->
+<!-- Xun Li let Claude modify (2026-12-16): matching rewritten. 5-min batches inside the 20-min step, pickup groups, one vehicle
+     per group with the pickup cost counted once per vehicle, vehicles freed when their trip ends; in training a vehicle-based
+     capacitated OT replaces the seat-mass OT. Summary, setting, table, symbols, evidence, defaults, cautions, stages updated.
+     Summary: the move point now says the policy outputs a fraction of each vehicle's maximum distance in one step;
+     a new point describes safe RL for the battery (reserve constraint, log barrier, go-swap, feasible start, hard rule).
+     New Section 12, known gaps: car and shuttle charging at stations, with partial charging decided by demand.
+     Matching radius: the paper's 834 m for every type (was a 5-min pickup limit, T_pick), with a warning in Section 4.
+     No pooling for now: a notice at the top of the Summary and Section 12.2 (pooling as future work, the parts it affects, c open).
+     Road factor gamma removed (not measured, not in the paper): distances are straight lines; r_k, N_swap, b_min and the numbers updated. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three-population AV feeder fleet: design and formulas</title>
+<script>
+  window.MathJax = {
+    loader: { load: ['[tex]/bbox'] },
+    tex: { packages: { '[+]': ['bbox'] }, inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']],
+           macros: { hl: ['\\bbox[moccasin]{#1}', 1] } },   // \hl{...}: highlight a difference inside a formula
+    chtml: { scale: 0.97 }
+  };
+</script>
+<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>
+  :root { --ink: #1f2328; --ink2: #57606a; --line: #d0d7de; --head: #f3f5f7; --accent: #0b5cad; --new: #fff8e6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: #fff; font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 1440px; margin: 0 auto; padding: 32px 28px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 36px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  p, li { max-width: 980px; }
+  .sub { color: var(--ink2); margin: 0 0 18px; }
+  .note { background: #f6f8fa; border-left: 3px solid var(--accent); padding: 10px 14px; margin: 14px 0; }
+  .warn { background: #fff5f5; border-left: 3px solid #cf222e; padding: 10px 14px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 6px; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); font-weight: 600; }
+  td.el { font-weight: 600; white-space: nowrap; }
+  tr.group td { background: #eaeef2; font-weight: 600; color: var(--ink2); text-transform: uppercase; font-size: 12px; letter-spacing: .04em; }
+  mark.d { background: #ffe4b5; color: inherit; border-radius: 3px; padding: 0 2px; }
+  .tag { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 1px 7px; border-radius: 9px; margin-top: 4px; }
+  .tag.new { background: #d3f0dc; color: #1a6b35; }
+  .tag.chg { background: #ffe4b5; color: #8a4b00; }
+  td.newrow { background: #f2faf4; }
+  .why { color: var(--ink2); font-size: 12.5px; margin-top: 5px; }
+  .part { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 4px; margin: 1px 0; white-space: nowrap; }
+  .part.p1 { background: #dbeafe; color: #1e40af; }
+  .part.p2 { background: #ede9fe; color: #5b21b6; }
+  .part.p3 { background: #e0f2f1; color: #115e59; }
+  td.pt { white-space: nowrap; }
+  td.sy { font-size: 12.5px; line-height: 1.5; background: #fafbfc; }
+  .dkb { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 4px; }
+  .dkb.dc { background: #fde2e1; color: #a3261d; }
+  .dkb.dd { background: #eef0f2; color: #3d444d; }
+  .dkb.dn { background: #e8f1fb; color: #24508a; }
+  .dkb.cn { background: #fff1d6; color: #7a4a00; }
+  .num td:not(:first-child), .num th:not(:first-child) { text-align: right; }
+  dl.sym { display: grid; grid-template-columns: minmax(150px, max-content) 1fr; gap: 6px 18px; margin: 8px 0 4px; }
+  dl.sym dt { font-weight: 600; }
+  dl.sym dd { margin: 0; }
+  .muted { color: var(--ink2); font-size: 13px; }
+  code { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #f6f8fa; padding: 1px 4px; border-radius: 4px; }
+  @media print { main { padding: 0; } h2 { break-after: avoid; } table, dl { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Three-population AV feeder fleet: design and formulas</h1>
+<p class="sub">Melbourne feeder model, extending Jusup et al. (2026), <i>Scalable ride-sourcing vehicle rebalancing with service accessibility guarantee: a constrained mean-field reinforcement learning approach</i>. Status: design only (15 Dec 2026; matching updated 16 Dec 2026). Nothing here is implemented yet. The evaluation-only e-scooter battery in <code>adapters/mel_simulator.py</code> is a simpler earlier version: it swaps in place, takes 3 steps and uses a flat 15% reserve.</p>
+
+<h2>1. Summary</h2>
+<!-- Xun Li let Claude modify (2026-12-16): notice that the current version has no pooling (Section 12.2). -->
+<div class="warn"><b>Current version: no pooling.</b> Every vehicle carries one rider per trip, as in the paper (\(c = 1\) in effect), and the seats \(c_k\) are not used yet. The pooling parts below (pickup groups taking several riders, riders per trip \(\bar c_k\), seats in coverage and in the JS term) are future work: see Section 12.2.</div>
+<ul>
+  <li><b>Three vehicle populations.</b> Shuttle, car and e-scooter, each with its own mean field. All three are controlled by one planner, which makes this cooperative multi-population mean-field control. The vehicle type is a population label, not a state coordinate.</li>
+  <li><b>Capacity in seats, demand in riders.</b> Seats come from the state (seats per vehicle × available vehicles) and measure coverage. They only count where riders are within the vehicle's small pickup range, which a local \(\min\) enforces.</li>
+  <li><b>Matching moves vehicles, not seats.</b> Every 5 min there is one matching batch, 4 per 20-min step; the policy still acts every 20 min. The batch's requests are grouped by place and direction, and each vehicle is assigned to one group. The pickup cost is counted once per vehicle, and the vehicle takes as many riders from the group as it has seats. It is free again when its trip ends, not at the end of the step.</li>
+  <li><b>Seat coverage replaces the paper's entropy constraint.</b> The entropy constraint ignores fleet size and is not tied to demand. With a fixed \(\lambda\), it also keeps paying the policy to spread vehicles out.</li>
+  <li><b>The policy outputs a fraction of each vehicle's maximum distance in one step.</b> The policy's move \(a \in [-1, 1]^2\) is a fraction, and the movement is that fraction times the vehicle's maximum distance per step: \(\Delta s = r_k \cdot a / \max(1, \lVert a \rVert)\), where \(r_k = v^0_k\, \Delta t / \ell_{\mathrm{side}}\) (speed × 20 min, as a share of the map side). For example, a move of length \(\lVert a \rVert = 0.5\) takes a scooter 1.7 km (half of its 3.3 km) and a car 5 km (half of its 10 km), so every move ends within the step. In the paper \(a\) is a fraction of the whole 13.9 km map for every vehicle, so a vehicle could cross the map in 20 min.</li>
+  <li><b>Speed enters the model through pickup time, busy time and trips per step.</b> The current code has no speed or travel time anywhere.</li>
+  <li><b>E-scooter battery:</b> 30 km range in 6 layers, and a <b>go-swap</b> action. The swap takes a fixed 20 min (1 step) at the nearest of the 57 stations, and a countdown covers the drive there plus the swap. A zone-dependent reserve \(b_{\min}(z)\), enough to reach the nearest station, sets when a scooter must swap.</li>
+  <li><b>Safe RL for the battery.</b> As in the paper's constrained mean-field RL, the battery limit is a constraint on the mean field, enforced by a log barrier in the reward:
+    <ul>
+      <li><b>Constraint:</b> the share of in-service scooters at or below their reserve stays under a limit, \(\phi_t \le \varepsilon\) (e.g. 5%).</li>
+      <li><b>Barrier:</b> \(\beta_B = \log(1 - \phi_t / \varepsilon)\) is 0 when no scooter is low and falls toward \(-\infty\) as \(\phi_t\) nears \(\varepsilon\). It enters the reward next to the seat-coverage barrier: \(\tilde r_t = \tfrac12(r_t + \lambda_S\, \beta_S + \lambda_B\, \beta_B)\).</li>
+      <li><b>What the policy learns:</b> to use go-swap early, in quiet hours, before the limit is reached. The barrier only works because this action exists.</li>
+      <li><b>Feasible start:</b> every scooter starts the day full, so \(\phi_0 = 0\). A violated step gets a flat \(-10\) with no gradient, so \(\varepsilon\) must be achievable.</li>
+      <li><b>Hard rule as a backstop:</b> a single scooter at or below its reserve is never matched and is sent to swap, so no scooter runs empty even if the fleet-level limit is broken.</li>
+    </ul>
+  </li>
+  <li><b>Car and shuttle batteries</b> are not in the state for now: in today's model (one trip per step) their 470 km and 290 km ranges never bind within a day. Charging them, including partial charging decided by demand, is a known gap (Section 12).</li>
+</ul>
+
+<h3>Symbols used in this summary</h3>
+<!-- Xun Li let Claude modify (2026-12-16): new list, the symbols of the summary explained separately. -->
+<dl class="sym">
+  <dt>\(t,\ \Delta t\)</dt><dd>step index; step length (20 min). The policy acts once per step.</dd>
+  <dt>\(k\)</dt><dd>vehicle type: shuttle, car or e-scooter</dd>
+  <dt>\(z\)</dt><dd>a grid cell (zone), 556 m × 556 m</dd>
+  <dt>\(\min\) (local)</dt><dd>seats near a zone count only up to the riders there: \(\min(\text{riders}, \text{seats nearby})\), so idle seats don't count as service</dd>
+  <dt>\(\lambda\)</dt><dd>the paper's barrier weight (1), fixed during training</dd>
+  <dt>\(a,\ \lVert a \rVert\)</dt><dd>the policy's move output in \([-1, 1]^2\), a fraction of the vehicle's maximum distance; its length</dd>
+  <dt>\(\Delta s\)</dt><dd>the vehicle's actual movement in one step, as a share of the map side</dd>
+  <dt>\(r_k\)</dt><dd>maximum distance a type-\(k\) vehicle can move in one step, as a share of the map side (scooter 0.24 ≈ 3.3 km, car and shuttle 0.72 ≈ 10 km)</dd>
+  <dt>\(v^0_k\)</dt><dd>speed of a type-\(k\) vehicle driving empty (scooter 10 km/h, car and shuttle 30 km/h, assumed)</dd>
+  <dt>\(\ell_{\mathrm{side}}\)</dt><dd>side of the map, 13.9 km</dd>
+  <dt>\(b_{\min}(z)\)</dt><dd>reserve battery layer in zone \(z\): the lowest layer that still reaches the nearest station (1 for most zones, 2 for the farthest)</dd>
+  <dt>\(\phi_t,\ \phi_0\)</dt><dd>share of in-service scooters at or below their reserve after step \(t\); its value at the start of the day (0, all full)</dd>
+  <dt>\(\varepsilon\)</dt><dd>upper limit for \(\phi_t\), e.g. 5%</dd>
+  <dt>\(r_t\)</dt><dd>the service reward of step \(t\): riders served ÷ riders requested, minus the gap between where seats and riders are</dd>
+  <dt>\(\tilde r_t\)</dt><dd>the reward with the barrier terms, the quantity training maximises</dd>
+  <dt>\(\beta_S\)</dt><dd>seat-coverage barrier, \(\beta_S = \log \min\!\big(1, (g_t - (1 - \eta)) / m\big)\): 0 while coverage \(g_t\) (the share of riders with enough seats within reach) is at least \(1 - \eta + m\), falling toward \(-\infty\) as it nears the limit \(1 - \eta\) (e.g. 75%); \(m\) is a safety margin (e.g. 5 points)</dd>
+  <dt>\(\beta_B\)</dt><dd>battery-reserve barrier, \(\beta_B = \log(1 - \phi_t / \varepsilon)\): 0 when no scooter is at its reserve, falling toward \(-\infty\) as \(\phi_t\) nears \(\varepsilon\)</dd>
+  <dt>\(\lambda_S,\ \lambda_B\)</dt><dd>weights of the two barrier terms in the reward (1, as in the paper)</dd>
+  <dt>\(-10\)</dt><dd>the fixed value the code gives a barrier term when its constraint is violated; it has no gradient</dd>
+</dl>
+
+<h2>2. Setting (unchanged)</h2>
+<ul>
+  <li>A 13.9 km square on the Melbourne CBD, split into a 25 × 25 grid of 556 m cells, 520 of them operational.</li>
+  <li>06:00–20:00 in \(T = 42\) steps of \(\Delta t = 20\) min; the policy acts once per step. Today each step has 20 matching rounds of 1 min, a request waits at most 5 rounds, and vehicles only move at the step end. The proposed matching uses 4 batches of 5 min per step (Section 4).</li>
+  <li>Requests replay real dates. Each trip record makes \(\mathrm{Poisson}(\lambda_i)\) requests at its own origin and start minute, with \(\lambda_i\) = weight × 10% AV share. <b>New:</b> each record's own destination, instead of a drop-off sampled from the average OD matrix.</li>
+  <li>57 train stations in the square, each with a battery-swap point.</li>
+  <li>All distances are straight lines, as in the paper. Real road distances are longer, so travel times and battery use are lower bounds.</li>
+</ul>
+
+<h2>3. Vehicle types</h2>
+<table>
+  <tr><th>Parameter</th><th>Shuttle (sh)</th><th>Car (ca)</th><th>E-scooter (sc)</th></tr>
+  <tr><td>Example vehicle</td><td>Holon Mover</td><td>Jaguar I-PACE (Waymo)</td><td>Segway-Ninebot MAX G30</td></tr>
+  <tr><td>Seats \(c_k\)</td><td>15</td><td>4</td><td>1</td></tr>
+  <tr><td>Range \(R_k\)</td><td>290 km</td><td>470 km</td><td><b>30 km</b> (35 km measured ÷ 1.2 for the self-driving kit)</td></tr>
+  <tr><td>Speed empty \(v^0_k\) / loaded \(v^1_k\) (assumed, in town)</td><td>30 / 30 km/h</td><td>30 / 30 km/h</td><td>10 / 25 km/h</td></tr>
+  <tr><td>Reach per step \(r_k\) (share of the map side)</td><td>0.72 (≈ 10 km)</td><td>0.72</td><td>0.24 (≈ 3.3 km)</td></tr>
+  <tr><td>Pooling range \(\rho_k\)</td><td>0.5–1.1 km</td><td>≈ 0.5 km</td><td>0 (one rider)</td></tr>
+  <tr><td>Battery in the state</td><td>no</td><td>no</td><td>yes: \(B = 6\) layers of 5 km</td></tr>
+  <tr><td>Recharging</td><td>overnight (not modelled)</td><td>overnight (not modelled)</td><td>swap at the nearest station, \(\tau_s = 1\) step (20 min)</td></tr>
+  <tr><td>Fleet size \(L_k\)</td><td colspan="3">a setting (fleet mix), compared as scenarios</td></tr>
+</table>
+
+<h2>4. Formulas: paper vs proposed</h2>
+<p class="muted">How to read: in the Proposed column, <mark class="d">highlighted</mark> parts are exactly what differs from the paper; anything not highlighted is the same as the paper. <span class="tag new">NEW</span> rows have no counterpart in the paper (shaded green). The grey line under each cell says the change in words. <b>Code part</b> says which part of the code the row changes: <span class="part p1">1 Matching</span> (matching simulators and the training OT), <span class="part p2">2 Objective</span> (reward, constraints, barriers) and <span class="part p3">3 Env &amp; policy</span> (state, movement, actions). The last column defines the symbols used in that row (paper and proposed); all symbols are also listed in Section 5. <b>Distribution or count</b> says what kind of quantity the row works with: a <i>distribution</i> is shares of a fleet (summing to 1, or to the available share); a <i>count</i> is an absolute number (vehicles, seats, riders). <span class="dkb dc">distribution → count</span> marks rows where the paper used shares of the fleet and the proposal uses counts; <span class="dkb dd">distribution (same)</span> rows still use distributions; "–" rows are about single vehicles, rules or settings. The mean-field state itself stays a distribution for every type.</p>
+<div class="warn">
+<!-- Xun Li let Claude modify (2026-12-16): warning on the 834 m matching radius, now used for every vehicle type. -->
+<b>Warning: the 834 m matching radius is an assumption, and the results depend strongly on it.</b>
+<ul>
+  <li><b>Where it comes from:</b> the paper's simulator (§5.1.4, "~850 m pickup radius"), coded as 1.5 grid cells \(= 1.5 \times 556\) m. It was not measured for Melbourne.</li>
+  <li><b>Why we keep it:</b> results stay comparable with the paper, and evaluation has the same reach as the training OT (one neighbouring cell), so the policy is tested with the reach it was trained for.</li>
+  <li><b>What it means in time:</b> the same distance for every type, so about 1.7 min for a car or shuttle at 30 km/h and 5 min for a scooter at 10 km/h.</li>
+  <li><b>How much it matters</b> (stage-1 runs, test days):
+    <ul>
+      <li>3,900 cars, one rider, busy until the step end: 81.4% of riders served with 834 m, 99.0% with a 5-min pickup drive (2.5 km for a car).</li>
+      <li>Placeholder fleet (200 shuttles, 2,500 cars, 1,200 scooters) with 834 m: 98.1% without rebalancing, 93.8% with MFC(0.5).</li>
+    </ul></li>
+  <li><b>What to do:</b> report the main results with 834 m and a sensitivity test next to them (e.g. 834 m, 1.7 km, 2.5 km). Training and evaluation must use the same radius.</li>
+</ul>
+</div>
+<!-- Xun Li let Claude modify (2026-12-16): differences highlighted inside the Proposed column (\hl{} in formulas, mark.d in text),
+     CHANGED / REPLACED / NEW tags, and a one-line explanation under each cell; the whole-cell shading was removed.
+     Xun Li let Claude modify (2026-12-16): new Code part column (1 Matching, 2 Objective, 3 Env & policy).
+     Xun Li let Claude modify (2026-12-16): new last column, the symbols of each row defined; s and s' added to the Go swap row; L_k and mu^{A,k} added to the Capacity row;
+     missing symbols filled in for 15 more rows.
+     Xun Li let Claude modify (2026-12-16): new Distribution or count column.
+     Xun Li let Claude modify (2026-12-16): go-swap countdown starts at N_swap - 1 (the decision step is the first drive step); w_max 4 -> 3. -->
+<table>
+  <tr><th style="width:10%">Element</th><th style="width:7%">Code part</th><th style="width:9%">Distribution or count</th><th style="width:21%">Paper (Jusup et al. 2026)</th><th>Proposed</th><th style="width:21%">Symbols in this row</th></tr>
+
+  <tr class="group"><td colspan="6">State and mean field</td></tr>
+  <tr><td class="el">Populations<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="muted">–</span></td><td>one fleet</td>
+      <td><mark class="d">three populations</mark> \(\hl{k \in \mathcal K = \{\mathrm{sh}, \mathrm{ca}, \mathrm{sc}\}}\), fleet sizes \(\hl{L_k}\)
+      <div class="why">one fleet → three vehicle types, each with its own fleet size</div></td>
+      <td class="sy">\(k\): vehicle type (sh shuttle, ca car, sc e-scooter)<br>\(\mathcal K\): the set of types<br>\(L_k\): number of type-\(k\) vehicles</td></tr>
+  <tr><td class="el">Vehicle state<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="muted">–</span></td><td>\(s = (x, y) \in [0,1]^2\)</td>
+      <td>\(s = (x, y)\) for sh, ca;<br>\(s = (x, y, \hl{b, w})\) for sc, with \(b \in \{0,\dots,B-1\}\), \(w \in \{0,\dots,w_{\max}\}\)
+      <div class="why">shuttle and car: as in the paper; the scooter adds a battery layer \(b\) and a swap countdown \(w\)</div></td>
+      <td class="sy">\(s\): a vehicle\'s state<br>\((x, y)\): position in the unit square<br>\(b\): battery layer (0 lowest, \(B-1\) full)<br>\(B\): number of layers (6, 5 km each)<br>\(w\): swap countdown, steps until back in service (0 = in service)<br>\(w_{\max}\): largest countdown (3)</td></tr>
+  <tr><td class="el">Mean field<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="dkb dd">distribution (same)</span><div class="why">\(\mu^k_t\) sums to 1 for each type</div></td><td>\(\mu_t \in \mathcal P(\mathcal Z)\), \(\sum_{z} \mu_t(z) = 1\)</td>
+      <td>\(\mu^{\hl{k}}_t\) for each type, \(\sum_{s} \mu^{\hl{k}}_t(s) = 1\); for sc: in service on \(\mathcal Z \hl{\times \{0,\dots,B-1\} \times \{0\}}\), swapping on \(\hl{\mathcal S_{\mathrm{st}} \times \{1,\dots,w_{\max}\}}\)
+      <div class="why">one distribution per type; the scooter's also spreads over battery layers and swap states</div></td>
+      <td class="sy">\(\mu_t,\ \mu^k_t\): share of the fleet (of type \(k\)) in each state at step \(t\)<br>\(\mathcal P(\mathcal Z)\): distributions over the cells<br>\(\mathcal Z,\ z\): the 625 cells; one cell<br>\(\mathcal S_{\mathrm{st}}\): the 57 stations<br>\(B\): number of battery layers (6)<br>\(w,\ w_{\max}\): swap countdown; its largest value (3)</td></tr>
+
+  <tr class="group"><td colspan="6">Policy and actions</td></tr>
+  <tr><td class="el">Policy<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="dkb dd">distribution (same)</span><div class="why">its inputs are still distributions</div></td><td>\(\pi_\theta(s, \mu_t, \delta_t, t) \to (a, p)\)</td>
+      <td>\(\pi_\theta(s, \hl{e_k}, \hl{\mu^{\mathrm{sh}}_t, \mu^{\mathrm{ca}}_t, \mu^{\mathrm{sc}}_t}, \delta_t, t) \to (a, \hl{p_R, p_S, p_A})\),<br>\(\hl{p_R + p_S + p_A = 1}\) (softmax), \(\hl{p_S \equiv 0}\) for sh, ca
+      <div class="why">inputs: + the vehicle type, and three mean fields instead of one; outputs: one probability \(p\) → reposition / go swap / stay available</div></td>
+      <td class="sy">\(\pi_\theta\): policy network with weights \(\theta\)<br>\(\delta_t\): demand forecast (requests per cell ÷ \(L\))<br>\(t\): step index<br>\(e_k\): one-hot code of the type<br>\(a\): repositioning move<br>\(p\): probability to reposition (paper)<br>\(p_R, p_S, p_A\): probabilities to reposition, go swap, stay available<br>\(\mu^{\mathrm{sh}}_t, \mu^{\mathrm{ca}}_t, \mu^{\mathrm{sc}}_t\): the mean fields of shuttles, cars and scooters</td></tr>
+  <tr><td class="el">Available vehicles<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="dkb dd">distribution (same)</span><div class="why">a part of \(\mu^k_t\)</div></td><td>\(\mu^A_t = (1 - p)\, \mu_t\)</td>
+      <td>\(\mu^{A,\hl{k}}_t = \hl{p_A}\, \mu^{\hl{k}}_t \hl{\cdot \mathbb 1[w = 0]\cdot \mathbb 1[b > b_{\min}(z)]}\) (battery terms for sc only)
+      <div class="why">\((1 - p)\) → \(p_A\); scooters in a swap or at their reserve are not available</div></td>
+      <td class="sy">\(\mu^A_t,\ \mu^{A,k}_t\): vehicles available for matching<br>\(\mathbb 1[\cdot]\): 1 if the condition holds, else 0<br>\(b_{\min}(z)\): reserve layer in cell \(z\)<br>\(p\): probability to reposition (paper)<br>\(w\): swap countdown (0 = in service)</td></tr>
+  <tr><td class="el">Repositioning<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="muted">–</span></td><td>\(s' = \mathrm{clip}(s + a) + \xi\), \(a \in [-1,1]^2\) (share of the whole map)</td>
+      <td>\(s' = \mathrm{clip}\!\left(s + \hl{r_k \dfrac{a}{\max(1, \lVert a \rVert)}}\right) + \xi\), \(\quad \hl{r_k = \dfrac{v^0_k\, \Delta t}{\ell_{\mathrm{side}}}}\)
+      <div class="why">\(a\) is a fraction of the vehicle's maximum distance in one step \(r_k\), not of the whole map</div></td>
+      <td class="sy">\(s'\): position after the step<br>\(\mathrm{clip}\): keeps the position inside the square<br>\(\xi\): position noise (≈ 240 m)<br>\(r_k\): maximum distance per step, as a share of the map side<br>\(\lVert a \rVert\): length of \(a\)<br>\(v^0_k\): speed driving empty<br>\(\Delta t\): step length (20 min)<br>\(\ell_{\mathrm{side}}\): map side (13.9 km)</td></tr>
+  <tr><td class="el">Go swap (sc)<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="muted">–</span></td><td>–</td>
+      <td class="newrow">\(s' = (\psi(s),\, b,\, \hl{N^{\mathrm{swap}}(z) - 1})\), \(\quad N^{\mathrm{swap}}(z) = \left\lceil \dfrac{d_{\mathrm{st}}(z)}{v^0_{\mathrm{sc}}\, \Delta t} \right\rceil + \tau_s\)
+      <div class="why">drive to the nearest station; out of service for the drive plus the 20-min swap, \(N^{\mathrm{swap}}(z)\) steps in all. The step in which go-swap is chosen is the first drive step, so the countdown starts at \(N^{\mathrm{swap}}(z) - 1\).</div></td>
+      <td class="sy">\(s,\ s'\): the scooter's state now and at the next step, \((x, y, b, w)\): position, battery layer, swap countdown<br>\(\psi(s)\): nearest station<br>\(N^{\mathrm{swap}}(z)\): steps out of service after go-swap from \(z\), counting the step of the decision<br>\(d_{\mathrm{st}}(z)\): distance from \(z\) to the nearest station<br>\(\lceil\cdot\rceil\): round up<br>\(\tau_s\): swap time (1 step)<br>\(v^0_{\mathrm{sc}}\): scooter speed driving empty (10 km/h)<br>\(\Delta t\): step length (20 min)</td></tr>
+
+  <tr class="group"><td colspan="6">Supply, matching and throughput</td></tr>
+  <tr><td class="el">Capacity (for coverage)<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p2">2 Objective</span></td><td class="dk"><span class="dkb dc">distribution → count</span><div class="why">share of the fleet \(\mu^A\) → seats \(S\)</div></td><td>vehicles: \(\mu^A_t\)</td>
+      <td><mark class="d">seats</mark>: \(S^k_t(z) = \hl{c_k\, L_k}\, \mu^{A,k}_t(z)\), \(\quad S_t(z) = \hl{\textstyle\sum_k} S^k_t(z)\)
+      <div class="why">counted in seats (seats per vehicle × vehicles) and summed over the types</div></td>
+      <td class="sy">\(S^k_t(z)\): seats of available type-\(k\) vehicles in \(z\)<br>\(S_t(z)\): seats of all types in \(z\)<br>\(c_k\): seats per vehicle<br>\(L_k\): number of type-\(k\) vehicles (fleet size)<br>\(\mu^{A,k}_t(z)\): share of the type-\(k\) fleet available in \(z\)</td></tr>
+  <tr><td class="el">Demand unit<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p1">1 Matching</span><br><span class="part p2">2 Objective</span></td><td class="dk"><span class="dkb dc">distribution → count</span><div class="why">requests ÷ \(L\) → riders \(D\)</div></td><td>\(\delta_t(z)\) = requests ÷ \(L\)</td>
+      <td><mark class="d">riders</mark> \(\hl{D_t(z)}\)
+      <div class="why">absolute riders instead of a share of the fleet size</div></td>
+      <td class="sy">\(\delta_t(z)\): requests in \(z\) ÷ fleet size (paper)<br>\(L\): fleet size (paper)<br>\(D_t(z)\): riders in \(z\) at step \(t\)</td></tr>
+  <tr><td class="el">Matching clock<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p1">1 Matching</span></td><td class="dk"><span class="muted">–</span></td><td>20 rounds of 1 min per step; a request waits ≤ 5 rounds; policy once per step</td>
+      <td><mark class="d">4 batches of \(W = 5\) min</mark> per step, <mark class="d">each matched once</mark>; policy once per step
+      <div class="why">match every 5 min instead of every minute; the policy is unchanged</div></td>
+      <td class="sy">\(W\): batch length (5 min)</td></tr>
+  <tr><td class="el">Pickup groups<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p1">1 Matching</span></td><td class="dk"><span class="dkb cn">count (new)</span><div class="why">riders \(N_g\) per group</div></td><td>– (each request on its own)</td>
+      <td class="newrow">the requests of batch \(\tau\) grouped by place and direction: \(g = (\text{station or cell},\ \text{direction},\ \tau)\), with \(N_g\) riders
+      <div class="why">riders who can share one vehicle</div></td>
+      <td class="sy">\(g\): a pickup group<br>\(\tau\): batch within the step (1–4)<br>\(N_g\): riders in group \(g\)</td></tr>
+  <tr><td class="el">Riders per trip<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p1">1 Matching</span></td><td class="dk"><span class="muted">–</span></td><td>1</td>
+      <td>\(\hl{\bar c_k(g) = \mathbb E\big[\min(c_k, N_g) \mid N_g \ge 1\big]}\), \(\quad N_g \sim \mathrm{Poisson}(m_g)\)
+      <div class="why">one rider → up to \(c_k\) riders from the same group (pooling)</div></td>
+      <td class="sy">\(\bar c_k(g)\): riders one type-\(k\) vehicle takes from group \(g\)<br>\(\mathbb E[\,\cdot \mid \cdot\,]\): expected value, given<br>\(m_g\): expected riders in group \(g\)<br>\(\mathrm{Poisson}\): random count with that mean<br>\(N_g\): riders in group \(g\)</td></tr>
+  <tr><td class="el">Matching, request level (evaluation)<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p1">1 Matching</span></td><td class="dk"><span class="muted">–</span></td><td>Hungarian, one vehicle ↔ one request, each round; radius 834 m</td>
+      <td>Hungarian, one vehicle ↔ one <mark class="d">group</mark>, each <mark class="d">batch</mark>: \(\min \sum_{(j,g)} d(j, g) \hl{/ v^0_{k(j)}}\) <mark class="d">counted once per vehicle</mark>, allowed if \(d \le r_{\mathrm{match}}\) (the paper's 834 m, see the warning above);<br><mark class="d">vehicle \(j\) takes \(\min(c_k, N_g)\) riders; riders left over form a smaller group for the next vehicle in the same batch</mark>
+      <div class="why">request → group; the cost is pickup time (distance ÷ speed); the same 834 m radius as the paper; several riders per vehicle</div></td>
+      <td class="sy">\(j,\ k(j)\): a vehicle; its type<br>\(d(j, g)\): distance from vehicle \(j\) to group \(g\)<br>\(v^0_k\): speed driving empty<br>\(r_{\mathrm{match}}\): matching radius, the paper's 834 m (1.5 cells)<br>\(c_k\): seats per vehicle<br>\(N_g\): riders in group \(g\)</td></tr>
+  <tr><td class="el">Busy time and return<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p1">1 Matching</span><br><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="muted">–</span></td><td>busy until the end of the step; at the step end it jumps to a drop-off drawn from the average OD row of its own cell</td>
+      <td>\(\hl{T^{\mathrm{busy}}_j = d^{\mathrm{pick}}_j / v^0_k + d^{\mathrm{route}}_j / v^1_k}\) (route through the group's drop-offs, or to the station); <mark class="d">free again at its last drop-off when the trip ends</mark>; <mark class="d">a trip that runs past the step end keeps it busy into the next step</mark>
+      <div class="why">busy for the real trip time instead of "until the step end"; it ends at the riders' real drop-offs</div></td>
+      <td class="sy">\(T^{\mathrm{busy}}_j\): time vehicle \(j\) is busy with the trip<br>\(d^{\mathrm{pick}}_j\): its pickup distance<br>\(d^{\mathrm{route}}_j\): its route through the drop-offs<br>\(v^1_k\): speed with riders</td></tr>
+  <tr><td class="el">Matching, mean field (training)<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p1">1 Matching</span></td><td class="dk"><span class="dkb dc">distribution → count</span><div class="why">\(\mu^A, \delta\) → vehicles \(x_k\), riders \(M_t\)</div></td><td>\(\mu^M_t = \mathrm{OT}(\mu^A_t, \delta_t)\): one vehicle per request, radius 1.5 cells</td>
+      <td>capacitated OT over vehicles:<br>
+      \(\displaystyle \max_{x \ge 0}\ \sum_z M_t(z) - \hl{\alpha \sum_k \sum_{z', z} x_k(z', z)\, \frac{d(z', z)}{v^0_k}}\)<br>
+      s.t. \(\sum_z x_k(z', z) \le L_k\, \mu^{A,k}_t(z')\), \(\ M_t(z) \le D_t(z)\),<br>
+      \(\displaystyle M_t(z) \le \sum_k \sum_{z'} \hl{\bar c_k(z)}\, x_k(z', z)\), \(\ x_k(z', z) = 0 \text{ if } d(z', z) > r_{\mathrm{match}}\)
+      <div class="why">pickup cost paid once per vehicle and scaled by speed; seats enter only as the capacity \(\bar c_k\) at the pickup; the same 834 m radius as the paper. With one type and \(\bar c = 1\) it is the paper's OT; an entropic version keeps it differentiable.</div></td>
+      <td class="sy">\(\mu^M_t\): share of the fleet matched (paper)<br>\(\mathrm{OT}\): optimal-transport matching (paper)<br>\(x_k(z', z)\): type-\(k\) vehicles sent from \(z'\) to pick up in \(z\)<br>\(M_t(z)\): riders served in \(z\)<br>\(\alpha\): weight of the pickup cost<br>\(d(z', z)\): distance between the cells<br>\(\bar c_k(z)\): riders per trip in \(z\)<br>\(\mu^A_t,\ \delta_t\): available vehicles and demand forecast (paper)<br>\(\mu^{A,k}_t(z')\): share of the type-\(k\) fleet available in \(z'\)<br>\(L_k\): number of type-\(k\) vehicles<br>\(D_t(z)\): riders in \(z\)<br>\(v^0_k\): speed driving empty<br>\(r_{\mathrm{match}}\): matching radius (834 m)</td></tr>
+  <tr><td class="el">Throughput<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p1">1 Matching</span></td><td class="dk"><span class="muted">–</span></td><td>1 trip per vehicle per step</td>
+      <td>\(\hl{n_k = \Delta t / \bar T^{\mathrm{busy}}_k}\) trips per vehicle per step, i.e. \(\hl{\bar c_k\, n_k}\) riders
+      <div class="why">more than one trip per step for fast vehicles; training uses \(n_k\), evaluation frees each vehicle when its trip ends</div></td>
+      <td class="sy">\(n_k\): trips per vehicle per step<br>\(\bar T^{\mathrm{busy}}_k\): average busy time of type \(k\)<br>\(\Delta t\): step length (20 min)<br>\(\bar c_k\): riders per trip of type \(k\)</td></tr>
+  <tr><td class="el">Coupling between types<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p1">1 Matching</span></td><td class="dk"><span class="muted">–</span></td><td>–</td>
+      <td class="newrow">one assignment (evaluation) or one LP (training) over the vehicles of every type
+      <div class="why">all types compete for the same groups and riders</div></td>
+      <td class="sy">no new symbols</td></tr>
+
+  <tr class="group"><td colspan="6">Transitions</td></tr>
+  <tr><td class="el">Location<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="dkb dd">distribution (same)</span><div class="why">\(\mu^k_{t+1}\) sums to 1</div></td><td>\(\mu_{t+1} = \mu^R_{t+1} + \mu^M_{t+1} + \mu^C_{t+1}\); matched vehicles move by the average OD matrix \(P\)</td>
+      <td>\(\mu^{\hl{k}}_{t+1} = \hl{\Phi_k(\mu^k_t, \pi_\theta, M_t)} = \mu^{R,k}_{t+1} + \mu^{M,k}_{t+1} + \mu^{C,k}_{t+1} \hl{+ \mu^{S,k}_{t+1} + \mu^{W,k}_{t+1}}\); matched vehicles move to <mark class="d">the riders' own destinations</mark>
+      <div class="why">per type; + vehicles going to swap and in a swap; real destinations instead of the average OD matrix</div></td>
+      <td class="sy">\(\mu^R, \mu^M, \mu^C\): repositioned, matched, idle parts<br>\(\mu^S, \mu^W\): sent to swap, in a swap<br>\(\Phi_k\): one-step transition of type \(k\)<br>\(M_t\): result of the matching<br>\(P\): average OD matrix (paper)<br>\(\pi_\theta\): the policy</td></tr>
+  <tr><td class="el">Battery while driving (sc)<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="dkb dn">distribution (new)</span><div class="why">mass split over battery layers</div></td><td>–</td>
+      <td class="newrow">\(q = \ell\, B / R_{\mathrm{sc}}\): the mass at layer \(b\) moves to \(b - \lfloor q \rfloor\) with weight \(1 - (q - \lfloor q \rfloor)\) and to \(b - \lfloor q \rfloor - 1\) with weight \(q - \lfloor q \rfloor\)
+      <div class="why">battery drops with distance driven; fractions keep training differentiable</div></td>
+      <td class="sy">\(\ell\): distance driven in the step<br>\(q\): the same, in battery layers<br>\(R_{\mathrm{sc}}\): scooter range (30 km)<br>\(\lfloor\cdot\rfloor\): round down<br>\(b\): battery layer now<br>\(B\): number of layers (6)</td></tr>
+  <tr><td class="el">Swap countdown (sc)<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="muted">–</span></td><td>–</td>
+      <td class="newrow">\(w' = w - 1\); when \(w' = 0\): \(b' = B - 1\) (full), back in service at station \(\psi\)
+      <div class="why">out of service until the swap is done, then full</div></td>
+      <td class="sy">\(w,\ w'\): countdown now, and next step<br>\(b'\): battery layer next step<br>\(B - 1\): the full layer<br>\(\psi\): the nearest station</td></tr>
+  <tr><td class="el">Hard rule (sc)<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="muted">–</span></td><td>–</td>
+      <td class="newrow">\(b \le b_{\min}(z) \Rightarrow\) forced go-swap, never matched; \(\quad b_{\min}(z) = \left\lceil \dfrac{d_{\mathrm{st}}(z)\, B}{R_{\mathrm{sc}}} \right\rceil\)
+      <div class="why">no single scooter runs empty</div></td>
+      <td class="sy">\(b_{\min}(z)\): reserve layer, the lowest that still reaches the nearest station<br>\(d_{\mathrm{st}}(z)\): distance to the nearest station<br>\(B,\ R_{\mathrm{sc}}\): number of layers, scooter range</td></tr>
+
+  <tr class="group"><td colspan="6">Reward, constraints and barriers</td></tr>
+  <tr><td class="el">Reward<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p2">2 Objective</span></td><td class="dk"><span class="dkb dc">distribution → count</span><div class="why">share of the fleet matched → riders served ÷ riders; the JS term still compares distributions (\(\bar S, \bar D\))</div></td><td>\(r_t = \tfrac12\big(\mu^M_t(\mathcal S) - D_{\mathrm{JS}}(\bar\mu^A_t \,\Vert\, \bar\delta_t) + 1\big)\)</td>
+      <td>\(r_t = \tfrac12\left(\hl{\dfrac{\sum_z M_t(z)}{\sum_z D_t(z)}} - D_{\mathrm{JS}}(\hl{\bar S_t} \,\Vert\, \hl{\bar D_t}) + 1\right)\)
+      <div class="why">share of the fleet matched → share of riders served; the JS gap compares seats with riders instead of vehicles with requests</div></td>
+      <td class="sy">\(r_t\): reward of step \(t\)<br>\(\mu^M_t(\mathcal S)\): share of the fleet matched (paper)<br>\(D_{\mathrm{JS}}\): Jensen–Shannon divergence (gap between two distributions)<br>\(\bar\mu^A_t,\ \bar\delta_t\): available vehicles and demand, normalised (paper)<br>\(\bar S_t,\ \bar D_t\): seats and riders, normalised</td></tr>
+  <tr><td class="el">Accessibility / coverage<br><span class="tag chg">REPLACED</span></td><td class="pt"><span class="part p2">2 Objective</span></td><td class="dk"><span class="dkb dc">distribution → count</span><div class="why">entropy of a distribution → seats against riders</div></td><td>\(h_w(\bar\mu^A_{t+1}) \ge C = p_{\mathrm{acc}}\, h_{\max}\),<br>\(h_w(\mu) = -\sum_z w_z\, \mu(z) \log \mu(z)\), \(\ h_{\max} = \log |\mathcal Z_{\mathrm{op}}|\)</td>
+      <td>\(\hl{g_t = \dfrac{\sum_z \min\big(D_{t+1}(z),\, N_{t+1}(z)/\kappa\big)}{\sum_z D_{t+1}(z)} \ge 1 - \eta}\),<br>\(\hl{N_t(z) = \sum_k \sum_{z'} K_k(z, z')\, S^k_t(z')}\)
+      <div class="why">entropy of where vehicles are → share of riders with enough seats within reach (uses fleet size, tied to demand)</div></td>
+      <td class="sy">\(h_w\): weighted entropy of where vehicles are (paper)<br>\(w_z\): cell weight, 1 if operational (paper; not the swap countdown)<br>\(C,\ p_{\mathrm{acc}}\): constraint level; accessibility level (0.5)<br>\(h_{\max},\ \mathcal Z_{\mathrm{op}}\): \(\log 520\); the 520 operational cells<br>\(g_t\): seat coverage, share of riders with enough seats within reach<br>\(\kappa\): seats wanted per rider<br>\(\eta\): share of riders allowed to be uncovered<br>\(N_t(z)\): seats within reach of \(z\)<br>\(K_k(z, z')\): 1 if a type-\(k\) vehicle in \(z'\) is within \(r_{\mathrm{match}}\) (834 m) of \(z\)<br>\(\bar\mu^A_{t+1}\): available vehicles next step, normalised (paper)<br>\(\mu\): the distribution the entropy is taken of (paper)<br>\(D_{t+1}(z)\): riders in \(z\) next step<br>\(S^k_t(z')\): seats of available type-\(k\) vehicles in \(z'\)</td></tr>
+  <tr><td class="el">Battery reserve<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p2">2 Objective</span></td><td class="dk"><span class="dkb dn">distribution (new)</span><div class="why">a share of the scooter distribution</div></td><td>–</td>
+      <td class="newrow">\(\phi_t = \sum_z \sum_{b \le b_{\min}(z)} \mu^{\mathrm{sc}}_{t+1}(z, b, 0) \le \varepsilon\)
+      <div class="why">at most \(\varepsilon\) of the scooters at their reserve at once</div></td>
+      <td class="sy">\(\phi_t\): share of in-service scooters at or below their reserve<br>\(\varepsilon\): its limit (e.g. 5%)<br>\(\mu^{\mathrm{sc}}_{t+1}(z, b, 0)\): scooters in \(z\) at layer \(b\), in service</td></tr>
+  <tr><td class="el">Barrier terms<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p2">2 Objective</span></td><td class="dk"><span class="dkb dc">distribution → count</span><div class="why">\(\beta_S\) from counts; \(\beta_B\) from a distribution</div></td><td>\(\beta_H = \log(h - C)\), divided by \(\log(h_{\max} - C)\) when positive; \(-10\) if \(h \le C\)</td>
+      <td>\(\beta_{\hl{S}} = \log \hl{\min\!\left(1, \dfrac{g_t - (1 - \eta)}{m}\right)}\),<br>\(\hl{\beta_B = \log\!\left(1 - \dfrac{\phi_t}{\varepsilon}\right)}\); \(-10\) if violated
+      <div class="why">entropy barrier → seat-coverage barrier that is flat (0) past a margin \(m\); + a battery barrier</div></td>
+      <td class="sy">\(\beta_H\): entropy barrier (paper)<br>\(h\): entropy of available vehicles (paper)<br>\(\beta_S\): seat-coverage barrier<br>\(m\): margin past which \(\beta_S = 0\)<br>\(\beta_B\): battery barrier<br>\(-10\): value when a constraint is violated (no gradient)<br>\(C\): entropy constraint level (paper)<br>\(g_t,\ \eta\): seat coverage; share of riders allowed to be uncovered<br>\(\phi_t,\ \varepsilon\): share of scooters at their reserve; its limit</td></tr>
+  <tr><td class="el">Reward with barriers<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p2">2 Objective</span></td><td class="dk"><span class="muted">–</span></td><td>\(\tilde r_t = \tfrac12\,(r_t + \lambda\, \beta_H)\), \(\lambda = 1\)</td>
+      <td>\(\tilde r_t = \tfrac12\,(r_t + \hl{\lambda_S\, \beta_S + \lambda_B\, \beta_B})\)
+      <div class="why">two barrier terms instead of one</div></td>
+      <td class="sy">\(\tilde r_t\): reward with the barrier terms<br>\(\lambda\): barrier weight (paper, 1)<br>\(\lambda_S,\ \lambda_B\): weights of the two barriers<br>\(\beta_H\): entropy barrier (paper)<br>\(\beta_S,\ \beta_B\): seat-coverage and battery barriers</td></tr>
+
+  <tr class="group"><td colspan="6">Objective</td></tr>
+  <tr><td class="el">Training<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p2">2 Objective</span><br><span class="part p3">3 Env &amp; policy</span></td><td class="dk"><span class="muted">–</span></td><td>\(\max_\theta \sum_{t=0}^{T-1} \tilde r_t\), by gradient descent through the mean-field model</td>
+      <td>\(\max_\theta \sum_{t=0}^{T-1} \tilde r_t\), through \(\hl{\Phi_{\mathrm{sh}}, \Phi_{\mathrm{ca}}, \Phi_{\mathrm{sc}}}\), with representative vehicles <mark class="d">per type</mark> per cell
+      <div class="why">same objective and method; the model now has three populations</div></td>
+      <td class="sy">\(\theta\): policy weights<br>\(T\): number of steps (42)<br>\(\Phi_{\mathrm{sh}}, \Phi_{\mathrm{ca}}, \Phi_{\mathrm{sc}}\): transitions of the three types<br>\(\tilde r_t\): reward with the barrier terms</td></tr>
+</table>
+
+<h2>4b. Objective term by term: proposed vs paper</h2>
+<!-- Xun Li let Claude modify (2026-12-16): new section, every term of the objective the paper computes, with the proposed term
+     on the left and the differences highlighted. Nothing else in the file was changed. -->
+<p class="muted">Every term the paper computes for its objective (in the code: <code>lifted_reward</code> in <code>safe_mf/utils/reward.py</code> and the constraint set-up in <code>safe_mf/alg/safe_mf_marl.py</code>), with the proposed term on the left. <mark class="d">Highlighted</mark> parts of the proposed formulas differ from the paper; anything not highlighted is the same. Symbols are defined in Section 4's last column and in Section 5.</p>
+<table>
+  <tr><th style="width:14%">Term</th><th style="width:46%">Proposed</th><th>Paper (Jusup et al. 2026)</th></tr>
+
+  <tr><td class="el">Training objective</td>
+      <td>\[\max_\theta \sum_{t=0}^{T-1} \tilde r_t, \quad \text{through } \hl{\Phi_{\mathrm{sh}},\ \Phi_{\mathrm{ca}},\ \Phi_{\mathrm{sc}}}\]</td>
+      <td>\[\max_\theta \sum_{t=0}^{T-1} \tilde r_t, \quad \text{through the one mean-field model}\]</td></tr>
+
+  <tr><td class="el">Reward with barriers</td>
+      <td>\[\tilde r_t = \tfrac12\big(r_t + \hl{\lambda_S\, \beta_S + \lambda_B\, \beta_B}\big)\]</td>
+      <td>\[\tilde r_t = \tfrac12\big(r_t + \lambda\, \beta_H\big), \quad \lambda = 1\]</td></tr>
+
+  <tr><td class="el">Service reward</td>
+      <td>\[r_t = \tfrac12\left(\hl{\frac{\sum_z M_t(z)}{\sum_z D_t(z)}} - D_{\mathrm{JS}}\big(\hl{\bar S_t} \,\Vert\, \hl{\bar D_t}\big) + 1\right)\]</td>
+      <td>\[r_t = \tfrac12\Big(\mu^M_t(\mathcal S) - D_{\mathrm{JS}}\big(\bar\mu^A_t \,\Vert\, \bar\delta_t\big) + 1\Big)\]
+      <div class="why">In the code \(r_t\) also has a repositioning penalty and a cruising penalty, both with weight 0.</div></td></tr>
+
+  <tr><td class="el">Matched / served term</td>
+      <td>\[\hl{\frac{\sum_z M_t(z)}{\sum_z D_t(z)}}\]
+      <mark class="d">riders served ÷ riders requested</mark>; \(M_t(z)\) comes from the <mark class="d">vehicle-based capacitated OT</mark> (Section 4)</td>
+      <td>\[\mu^M_t(\mathcal S) = \sum_z \mu^M_t(z), \qquad \mu^M_t = \mathrm{OT}(\mu^A_t, \delta_t)\]
+      share of the fleet matched</td></tr>
+
+  <tr><td class="el">Supply compared with demand</td>
+      <td>\[\hl{S_t(z) = \sum_k c_k\, L_k\, \mu^{A,k}_t(z)}\]
+      <mark class="d">available seats</mark> (a count)</td>
+      <td>\[\mu^A_t = \mu^M_t + \mu^C_t = (1 - p)\, \mu_t\]
+      available vehicles: matched + cruising (a share of the fleet)</td></tr>
+
+  <tr><td class="el">Normalised distributions in the JS term</td>
+      <td>\[\hl{\bar S_t = \frac{S_t}{\sum_z S_t(z)}, \qquad \bar D_t = \frac{D_t}{\sum_z D_t(z)}}\]</td>
+      <td>\[\bar\mu^A_t = \frac{\mu^A_t}{\sum_z \mu^A_t(z)}, \qquad \bar\delta_t = \frac{\delta_t}{\sum_z \delta_t(z)}\]</td></tr>
+
+  <tr><td class="el">Jensen–Shannon divergence</td>
+      <td>\[D_{\mathrm{JS}}(P \Vert Q) = \tfrac12\, \mathrm{KL}(P \Vert M) + \tfrac12\, \mathrm{KL}(Q \Vert M), \quad M = \tfrac12 (P + Q), \quad \mathrm{KL}(P \Vert M) = \sum_z P(z) \log \frac{P(z)}{M(z)}\]
+      same as the paper</td>
+      <td>\[D_{\mathrm{JS}}(P \Vert Q) = \tfrac12\, \mathrm{KL}(P \Vert M) + \tfrac12\, \mathrm{KL}(Q \Vert M), \quad M = \tfrac12 (P + Q)\]
+      natural log, so \(D_{\mathrm{JS}} \in [0, \log 2]\)</td></tr>
+
+  <tr><td class="el">Constraint quantity</td>
+      <td>\[\hl{g_t = \frac{\sum_z \min\big(D_{t+1}(z),\ N_{t+1}(z)/\kappa\big)}{\sum_z D_{t+1}(z)}, \qquad N_t(z) = \sum_k \sum_{z'} K_k(z, z')\, S^k_t(z')}\]
+      <mark class="d">share of next-step riders with enough seats within reach</mark></td>
+      <td>\[h = h_w(\bar\mu^A_{t+1}) = -\sum_z w_z\, \bar\mu^A_{t+1}(z) \log \bar\mu^A_{t+1}(z)\]
+      entropy of where available vehicles are; in the code \(\mu^A_{t+1}\) is the matched and cruising vehicles of step \(t\) after they move</td></tr>
+
+  <tr><td class="el">Constraint</td>
+      <td>\[\hl{g_t \ge 1 - \eta}\]</td>
+      <td>\[h \ge C = p_{\mathrm{acc}}\, h_{\max}, \qquad h_{\max} = \log |\mathcal Z_{\mathrm{op}}|\]</td></tr>
+
+  <tr><td class="el">Barrier term</td>
+      <td>\[\beta_{\hl{S}} = \log \hl{\min\!\left(1,\ \frac{g_t - (1 - \eta)}{m}\right)}\]
+      <mark class="d">flat (0) once \(g_t \ge 1 - \eta + m\)</mark></td>
+      <td>\[\beta_H = \begin{cases} \dfrac{\log(h - C)}{\log(h_{\max} - C)} & \text{if } \log(h - C) > 0 \\[4pt] \log(h - C) & \text{otherwise} \end{cases}\]
+      keeps growing with \(h\)</td></tr>
+
+  <tr><td class="el">Battery quantity</td>
+      <td>\[\hl{\phi_t = \sum_z \sum_{b \le b_{\min}(z)} \mu^{\mathrm{sc}}_{t+1}(z, b, 0)}\]
+      <mark class="d">new: share of in-service scooters at or below their reserve</mark></td>
+      <td>–</td></tr>
+
+  <tr><td class="el">Battery constraint and barrier</td>
+      <td>\[\hl{\phi_t \le \varepsilon, \qquad \beta_B = \log\!\left(1 - \frac{\phi_t}{\varepsilon}\right)}\]
+      <mark class="d">new</mark></td>
+      <td>–</td></tr>
+
+  <tr><td class="el">Violated constraint</td>
+      <td>\(-10\) for \(\beta_S\) when \(g_t \le 1 - \eta\), and for \(\beta_B\) when \(\phi_t \ge \varepsilon\); same rule as the paper</td>
+      <td>\(-10\) when \(h \le C\) (the log of a non-positive number is replaced by \(-10\), which has no gradient)</td></tr>
+</table>
+
+<h2>5. Symbols</h2>
+
+<h3>Indices and sets</h3>
+<dl class="sym">
+  <dt>\(t,\ T,\ \Delta t\)</dt><dd>step index; number of steps (42); step length (20 min)</dd>
+  <dt>\(\tau,\ W\)</dt><dd>matching round or batch within a step, and its length: paper 1 min (20 per step); proposed \(W = 5\) min (4 per step)</dd>
+  <dt>\(k \in \mathcal K\)</dt><dd>vehicle type: shuttle (sh), car (ca), e-scooter (sc)</dd>
+  <dt>\(z,\ z' \in \mathcal Z\)</dt><dd>grid cells (zones), \(|\mathcal Z| = 625\); \(\mathcal Z_{\mathrm{op}}\) are the 520 operational cells</dd>
+  <dt>\(\mathcal S_{\mathrm{st}}\)</dt><dd>the 57 stations in the square (swap points)</dd>
+  <dt>\(\mathcal P(\cdot)\)</dt><dd>probability distributions on a set</dd>
+</dl>
+
+<h3>Vehicle state and fleet</h3>
+<dl class="sym">
+  <dt>\(s = (x, y)\)</dt><dd>position in the unit square (map side \(\ell_{\mathrm{side}} = 13.9\) km)</dd>
+  <dt>\(b,\ B\)</dt><dd>scooter battery layer and number of layers (\(B = 6\); layer \(b\) holds \([\,bR/B,\ (b+1)R/B)\) km, 5 km each)</dd>
+  <dt>\(w,\ w_{\max}\)</dt><dd>swap countdown: steps until the scooter is back in service (\(w = 0\): in service); its largest value (3)</dd>
+  <dt>\(L_k,\ c_k,\ R_k\)</dt><dd>fleet size, seats per vehicle, range of a full battery</dd>
+  <dt>\(v^0_k,\ v^1_k\)</dt><dd>speed driving empty and loaded</dd>
+  <dt>\(r_k\)</dt><dd>reach in one step, as a share of the map side</dd>
+  <dt>\(\rho_k\)</dt><dd>pooling range: how far apart the riders one vehicle picks up may be</dd>
+  <dt>\(e_k\)</dt><dd>one-hot code of the type, a policy input</dd>
+</dl>
+
+<h3>Mean fields and demand</h3>
+<dl class="sym">
+  <dt>\(\mu_t,\ \mu^k_t\)</dt><dd>share of the fleet (paper) or of type \(k\) (proposed) in each state at step \(t\)</dd>
+  <dt>\(\mu^A_t,\ \mu^{A,k}_t\)</dt><dd>vehicles available for matching (not repositioning, not swapping, enough battery)</dd>
+  <dt>\(\mu^R,\ \mu^M,\ \mu^C,\ \mu^S,\ \mu^W\)</dt><dd>parts of the next mean field: repositioned, matched, idle (cruising), sent to swap, in a swap</dd>
+  <dt>\(\bar\mu\)</dt><dd>a distribution normalised to sum to 1 over the cells</dd>
+  <dt>\(\delta_t,\ \bar\delta_t\)</dt><dd>demand forecast given to the policy: requests per cell ÷ \(L\) (the average over the dates), and its normalised form</dd>
+  <dt>\(D_t(z),\ \bar D_t\)</dt><dd>riders in cell \(z\) at step \(t\), and their normalised distribution</dd>
+  <dt>\(S^k_t(z),\ S_t(z),\ \bar S_t\)</dt><dd>available seats of type \(k\) in cell \(z\); all types together; normalised</dd>
+  <dt>\(K_k(z, z')\)</dt><dd>pickup kernel: 1 if a type-\(k\) vehicle in \(z'\) is within the matching radius \(r_{\mathrm{match}}\) (834 m) of \(z\), else 0</dd>
+  <dt>\(N_t(z)\)</dt><dd>seats within pickup reach of cell \(z\)</dd>
+</dl>
+
+<h3>Policy and dynamics</h3>
+<dl class="sym">
+  <dt>\(\pi_\theta,\ \theta\)</dt><dd>policy network (one, shared by all types) and its weights</dd>
+  <dt>\(a\)</dt><dd>repositioning move, tanh output in \([-1,1]^2\); paper: share of the map; proposed: share of the reach \(r_k\)</dd>
+  <dt>\(p\)</dt><dd>paper: probability that a vehicle repositions</dd>
+  <dt>\(p_R,\ p_S,\ p_A\)</dt><dd>probabilities to reposition, go swap, stay available (softmax, sum to 1)</dd>
+  <dt>\(\xi\)</dt><dd>position noise, truncated Gaussian with \(\sigma = 0.0175\) (≈ 240 m)</dd>
+  <dt>\(\mathrm{clip}\)</dt><dd>keeps a position inside the unit square</dd>
+  <dt>\(\psi(s),\ d_{\mathrm{st}}(z)\)</dt><dd>nearest station to a position; straight-line distance from cell \(z\) to it</dd>
+  <dt>\(\tau_s,\ N^{\mathrm{swap}}(z)\)</dt><dd>swap time (1 step); steps out of service after go-swap from \(z\), i.e. the drive plus the swap (2 for most cells, up to 4)</dd>
+  <dt>\(\ell,\ q\)</dt><dd>distance driven in the step (repositioning move, pickup + route, or drive to the station; 0 when idle); the same in battery layers</dd>
+  <dt>\(b_{\min}(z)\)</dt><dd>reserve layer: lowest layer that still reaches the nearest station from \(z\) (1 for most cells, 2 for the farthest)</dd>
+  <dt>\(\Phi_k\)</dt><dd>transition of type \(k\)'s mean field over one step</dd>
+  <dt>\(P\)</dt><dd>paper: average origin–destination matrix used to move matched vehicles</dd>
+</dl>
+
+<h3>Matching</h3>
+<dl class="sym">
+  <dt>\(\mathrm{OT}(\cdot,\cdot)\)</dt><dd>paper: optimal-transport matching of vehicle mass to request mass, with a cost and a maximum radius</dd>
+  <dt>\(x_k(z', z)\)</dt><dd>proposed training LP: type-\(k\) vehicles sent from cell \(z'\) to pick up in cell \(z\) (counted in vehicles, so the cost is paid once per vehicle)</dd>
+  <dt>\(\alpha\)</dt><dd>weight of the pickup cost against riders served</dd>
+  <dt>\(\mu^M_t,\ M_t(z)\)</dt><dd>paper: share of the fleet matched; proposed: riders served in cell \(z\)</dd>
+  <dt>\(j,\ k(j)\)</dt><dd>a vehicle and its type</dd>
+  <dt>\(g,\ N_g,\ m_g\)</dt><dd>pickup group: the requests of one batch at the same station or cell and going the same direction; its number of riders; the expected number (from \(D_t\) over a window of \(W\) min)</dd>
+  <dt>\(\bar c_k(g),\ \bar c_k(z)\)</dt><dd>riders one type-\(k\) vehicle takes per trip, at most \(c_k\) (from a group, or on average in cell \(z\))</dd>
+  <dt>\(r_{\mathrm{match}}\)</dt><dd>matching radius: the paper's 834 m (1.5 cells), the same for every type; see the warning in Section 4</dd>
+  <dt>\(d,\ d^{\mathrm{pick}}_j,\ d^{\mathrm{route}}_j\)</dt><dd>distance; vehicle \(j\)'s pickup distance and pooled route length</dd>
+  <dt>\(T^{\mathrm{busy}}_j,\ \bar T^{\mathrm{busy}}_k\)</dt><dd>time vehicle \(j\) is busy with a trip; the average for type \(k\)</dd>
+  <dt>\(n_k\)</dt><dd>trips per vehicle per step</dd>
+</dl>
+
+<h3>Reward, constraints and barriers</h3>
+<dl class="sym">
+  <dt>\(r_t,\ \tilde r_t\)</dt><dd>step reward; step reward with the barrier terms</dd>
+  <dt>\(D_{\mathrm{JS}}(\cdot \Vert \cdot)\)</dt><dd>Jensen–Shannon divergence between two distributions over the cells</dd>
+  <dt>\(h_w,\ w_z\)</dt><dd>paper: weighted entropy of where available vehicles are; \(w_z = 1\) for operational cells, else 0</dd>
+  <dt>\(h_{\max},\ C,\ p_{\mathrm{acc}}\)</dt><dd>paper: largest entropy \(\log 520 = 6.25\); constraint level; accessibility level (0.5 in our runs)</dd>
+  <dt>\(g_t\)</dt><dd>seat coverage: share of next-step riders with enough seats within reach</dd>
+  <dt>\(\kappa,\ \eta,\ m\)</dt><dd>seats wanted per rider; share of riders allowed to be uncovered; margin past which \(\beta_S\) is flat (0)</dd>
+  <dt>\(\phi_t,\ \varepsilon\)</dt><dd>share of in-service scooters at or below the reserve layer; its upper limit (e.g. 5%)</dd>
+  <dt>\(\beta_H,\ \beta_S,\ \beta_B\)</dt><dd>log-barrier terms: entropy (paper), seat coverage, battery reserve</dd>
+  <dt>\(\lambda,\ \lambda_S,\ \lambda_B\)</dt><dd>weights of the barrier terms (1 in the paper)</dd>
+</dl>
+
+<h2>6. What stays out of the state, and why</h2>
+<table>
+  <tr><th>Candidate</th><th>Why not in the state</th></tr>
+  <tr><td>Vehicle type</td><td>A vehicle never changes type, so the type is a population label (one \(\mu^k\) per type).</td></tr>
+  <tr><td>Seats</td><td>Fixed per type, and an available vehicle is empty: \(S^k_t = c_k L_k \mu^{A,k}_t\) is computed from the state.</td></tr>
+  <tr><td>Occupied seats</td><td>A vehicle on a trip is busy, so it isn't available and its seats don't count. Evaluation tracks each busy vehicle until its trip ends; training assumes trips end within the step. An occupancy layer \(o\) (free seats \(= \sum_o (c_k - o)\,\mu^k(z, o)\)) is only needed if a vehicle could take new riders while others are still on board.</td></tr>
+  <tr><td>Car and shuttle battery</td><td>The model allows at most one trip per step, about 150 km a day, well below 290–470 km. Track it in evaluation to confirm. Once vehicles are freed when their trip ends this no longer holds (Section 12).</td></tr>
+  <tr><td>Charging power (scooter)</td><td>Dropped: a fixed-time swap replaces charging.</td></tr>
+</table>
+
+<h2>7. Why each change: evidence from the Melbourne runs</h2>
+<table>
+  <tr><th style="width:22%">Change</th><th>Finding (test days, 3,900 vehicles, 10 replayed dates)</th></tr>
+  <tr><td>Seat coverage instead of entropy</td><td>With \(p_{\mathrm{acc}} = 0.5\), \(C = 3.13\). Even without rebalancing, the entropy of the available vehicles never falls below 3.33, so the constraint never binds. MFC still pushes it to 5.21 (83% of \(h_{\max}\)), while demand sits at 3.77 (60%). In training the barrier term averaged 0.734, more than the reward's 0.450. Accessibility rises from 46.6% to 74.0%, but the service rate falls from 86.2% to 84.8% and the IRSD decile gap widens from 6.7 to 10.4 points.</td></tr>
+  <tr><td>Flat-past-margin barrier</td><td>\(\log(h - C)\) keeps rising with \(h\), with slope \(1/(h - C) \approx 0.5\) here, so a fixed \(\lambda\) makes it a spreading bonus. Interior-point methods instead shrink \(\lambda \to 0\).</td></tr>
+  <tr><td>Seats with a local \(\min\)</td><td>Seat coverage in the existing runs (1 seat per car, ≈ 1.7 km reach), mean / worst step: with \(\kappa = 1\), no rebalancing 96% / 76% and MFC 95% / 70%; with \(\kappa = 0.5\), 99% / 93% and 99% / 88%. The entropy-trained MFC covers demand slightly worse than no rebalancing.</td></tr>
+  <tr><td>Pooling</td><td>Pooling within 0.56–1.1 km and 10–20 min gives 3.9–4.9 riders per shuttle trip and 2.7–2.8 per car trip. Of those, 3.4 come from a single AToM record (≈ 2.8 riders at one point and minute), so the real gain is lower. In the last mile (48% of requests), 85% of riders arrive in bursts of at least 4 and 70% in bursts of at least 10.</td></tr>
+  <tr><td>Move as a share of reach</td><td>The trained MFC's moves are 2.4 km on average (median 1.7, 90th percentile 5.2, max 7.0 km). 25% exceed a self-driving scooter's 3.3 km per step; none exceed a car's 10 km.</td></tr>
+  <tr><td>Speed in matching</td><td>The code has a fixed 834 m radius and one trip per vehicle per step, whatever the speed. Feeder trips average 2.4 km (median 1.8), so a car could make 2–3 trips per step. The design keeps the radius (see the warning in Section 4) and frees each vehicle when its trip ends.</td></tr>
+  <tr><td>Cost once per vehicle</td><td>A seat-mass OT would charge a shuttle's pickup drive 15 times (once per seat), and could split one shuttle's seats across 15 zones. Matching vehicles to groups pays the drive once and keeps each vehicle in one place.</td></tr>
+  <tr><td>5-min batches and freeing vehicles when the trip ends</td><td>Today a matched vehicle is blocked until the step end, however short its trip; it then jumps to a drop-off drawn from the average OD row of its own cell. Waiting almost never helps: about 99% of matched requests are matched in their first minute, because no vehicle moves or comes back within a step. Requests in a step's last 4 minutes (19% of all) are matched only 58–63%, against 84–87% for the rest. Today one step's matching takes about 54 ms for 3,900 vehicles (149 ms at the peak).</td></tr>
+  <tr><td>Scooter battery</td><td>Evaluation-only test (in-place swap, 3 steps, 15% reserve): service falls by only 0.8–1.2 points, scooters average 26–28 km a day, and swaps peak at about 12% of the fleet near 17:30. The fleet has slack at 3,900 vehicles.</td></tr>
+  <tr><td>Zone-dependent reserve</td><td>Distance from an operational cell to its nearest station: median 0.9 km, 95th percentile 2.7 km, max 7.0 km (straight line). One 5 km layer reaches a station from 98.5% of cells, so the reserve is 1 layer there and 2 layers for the farthest 1.5%.</td></tr>
+</table>
+
+<h2>8. Default settings (to tune)</h2>
+<table class="num">
+  <tr><th>Setting</th><th>Value</th></tr>
+  <tr><td>Battery layers \(B\), swap time \(\tau_s\)</td><td>6, 1 step (20 min)</td></tr>
+  <tr><td>Matching radius \(r_{\mathrm{match}}\)</td><td>834 m (the paper's; see the warning in Section 4)</td></tr>
+  <tr><td>Matching batch \(W\) (evaluation config <code>num_rounds</code>, <code>waiting_rounds</code>)</td><td>5 min (4, 1)</td></tr>
+  <tr><td>Pooling detour limit</td><td>30%</td></tr>
+  <tr><td>Pickup-cost weight \(\alpha\)</td><td>to tune (small: riders served come first)</td></tr>
+  <tr><td>Seat coverage \(\kappa,\ \eta,\ m\)</td><td>1, 0.25, 0.05 (no rebalancing meets it every step: worst 76%)</td></tr>
+  <tr><td>Battery reserve limit \(\varepsilon\)</td><td>5%</td></tr>
+  <tr><td>Barrier weights \(\lambda_S,\ \lambda_B\)</td><td>1, 1</td></tr>
+</table>
+
+<h2>9. Cautions</h2>
+<div class="warn">
+<ul>
+  <li><b>Keep every constraint feasible.</b> A violated step gets a flat \(-10\), which gives no gradient back. With today's fleet, \(\kappa = 1\) and \(\eta = 0.1\) are impossible at the morning peak (worst step 70–76%).</li>
+  <li><b>Each population must be large</b> for the mean-field approximation to hold. A small shuttle fleet should be checked in the request-level evaluation, where every vehicle is simulated individually.</li>
+  <li><b>Battery layers are coarse.</b> With \(B = 6\), the reserve \(b \le b_{\min}(z)\) holds back up to 10 km of 30. Finer layers (e.g. \(B = 15\), 2 km each) waste less but make the state bigger.</li>
+  <li><b>Pooling is inflated in our data</b> by the aggregated records. Spread each record's riders over its SA1 and ±5 min before trusting pooling numbers.</li>
+  <li><b>Riders per trip depend on the policy</b> (pooling only happens where shuttles are). Estimate \(\bar T^{\mathrm{busy}}_k\) and riders per trip from the request-level simulator and refresh them during training.</li>
+  <li><b>The matching radius is the paper's 834 m, an assumption with a large effect</b>: see the warning in Section 4, and report a sensitivity test.</li>
+  <li><b>Clock windows split trains.</b> Riders for the same train can fall into two 5-min batches (e.g. minutes 4 and 6). Grouping by train arrival (last mile) or departure (first mile) pools feeder trips better; clock windows are the simple first version.</li>
+  <li><b>Training and evaluation must use the same pooling window,</b> or the policy learns one pooling rate \(\bar c_k\) and is tested on another.</li>
+</ul>
+</div>
+
+<h2>10. Build stages</h2>
+<ol>
+  <li><b>Evaluation only.</b> A request-level fleet with types, seats and speeds; 5-min batches with pickup groups, one vehicle per group and vehicles freed when their trip ends; the battery swap at stations. All by fixed rules, with training unchanged. This shows which parts matter before paying for training.</li>
+  <li><b>Three-population MFC.</b> Vehicle-based capacitated OT (cost once per vehicle), moves as a share of reach, the seat-coverage barrier.</li>
+  <li><b>Scooter battery.</b> Battery layers, swap countdown, go-swap action, reserve barrier.</li>
+  <li><b>Later.</b> Swap-point capacity per station, and comparing fleet mixes \(L_{\mathrm{sh}} : L_{\mathrm{ca}} : L_{\mathrm{sc}}\).</li>
+</ol>
+
+<h2>11. Open decisions</h2>
+<ul>
+  <li>Fleet mix \(L_k\).</li>
+  <li>Speeds \(v^0_k, v^1_k\) in town (the values above are assumptions).</li>
+  <li>\(\kappa, \eta, m, \varepsilon, \lambda_S, \lambda_B\).</li>
+  <li>Whether to spread each record's riders over its SA1 and ±5 min.</li>
+  <li>Pooling ranges \(\rho_k\) and the detour limit.</li>
+  <li>Pickup groups by clock window (5 min) or by train; the pickup-cost weight \(\alpha\).</li>
+</ul>
+
+<h2>12. Known gaps (future work)</h2>
+
+<h3>12.1 Cars and shuttles also need to charge, and not always to full</h3>
+<p><b>The gap.</b> The design gives only the scooter a battery. Cars and shuttles are assumed to charge overnight. Real cars and shuttles also have to drive to a charging station during the day. They need not charge to full: a short top-up in a quiet hour can beat a full charge that keeps the vehicle away during a peak. How much to charge should depend on the demand to come.</p>
+
+<p><b>Why it becomes real.</b> Today the model allows at most one trip per step, about 150 km a day, so the 290 km and 470 km ranges never bind. Once vehicles are freed when their trip ends (Section 4), a vehicle driving all 14 hours at 30 km/h covers up to about 420 km. That is more than the shuttle's 290 km and close to the car's 470 km.</p>
+
+<p><b>A possible extension</b>, the same pattern as the scooter but with plug-in charging and a choice of when to stop:</p>
+<table>
+  <tr><th style="width:22%">Element</th><th>Proposed extension for cars and shuttles (\(k \in \{\mathrm{ca}, \mathrm{sh}\}\))</th></tr>
+  <tr><td>State</td><td>\(s = (x, y, b, g)\): battery layer \(b\) and plugged in \(g \in \{0, 1\}\) (at a station)</td></tr>
+  <tr><td>Actions</td><td>in service: go charge \(p_C\) (drive to the nearest station \(\psi(s)\), \(g' = 1\)); plugged in: <b>unplug</b> \(p_U\) each step, which is how the policy chooses a partial charge</td></tr>
+  <tr><td>Charging</td><td>\(b' = \min\!\big(B - 1,\ b + \dfrac{P_k\, \Delta t\, B}{E_k}\, \chi(b)\big)\), with \(\chi(b) = 1\) below 80% and lower above it (fast charging slows down near full)</td></tr>
+  <tr><td>Charge time</td><td>car: 100 kW, 0–80% ≈ 40 min (2 steps); shuttle: ≈ 115 kW (estimate), 10–80% ≈ 42 min (2–3 steps)</td></tr>
+  <tr><td>Reserve constraint (safe RL)</td><td>\(\phi^k_t = \mu^k_{t+1}(b \le b_{\min}(z),\ g = 0) \le \varepsilon_k\), barrier \(\beta^k_B = \log(1 - \phi^k_t / \varepsilon_k)\), as for the scooter</td></tr>
+  <tr><td>Charger capacity</td><td>vehicles plugged in at station \(\sigma\) at most its plugs \(U_\sigma\): \(\sum_k L_k\, \mu^k_t(\sigma, g = 1) \le U_\sigma\), possibly another barrier</td></tr>
+  <tr><td>What the policy learns</td><td>top up for 1–2 steps in the midday lull instead of charging to full in a peak, and keep the fleet's charge high enough for the evening peak</td></tr>
+  <tr><td>Cost</td><td>the car and shuttle mean fields grow from 625 to about 625 × \(B\) plus the plugged-in states at the 57 stations</td></tr>
+</table>
+<p class="muted">New symbols: \(g\) plugged in; \(p_C, p_U\) probabilities to go charge and to unplug; \(P_k, E_k\) charging power and battery energy; \(\chi(b)\) charging slow-down near full; \(\varepsilon_k\) reserve limit of type \(k\); \(\sigma, U_\sigma\) a station and its number of plugs.</p>
+
+<h3>12.2 Pooling (future work)</h3>
+<!-- Xun Li let Claude modify (2026-12-16): new subsection, pooling postponed; the parts it affects and the open choice of c. -->
+<p><b>Now:</b> no pooling. Every vehicle carries one rider per trip, as in the paper (\(c = 1\) in effect). The seats \(c_k\) stay in the config but are not used (<code>fleet: pooling: false</code>). With the placeholder fleet and the 834 m radius, no rebalancing serves 84.0% of riders on the test days (the paper evaluation: 82.0%). The gain comes from vehicles being free again when their trip ends.</p>
+<p><b>Why it is postponed:</b> the seat limit \(c_k\) is known, but how many riders a vehicle really carries (\(\bar c_k\)) depends on riders being at the same place, in the same time window and going the same way. That can't be settled now:</p>
+<ul>
+  <li>Our data clump riders: each record stands for about 2.8 riders at one point and minute, so pooling looks better than it is. Each record's riders would first have to be spread over its SA1 and ±5 min.</li>
+  <li>The pooling window (5-min clock batches, or by train) is open.</li>
+  <li>The grouping rule (same origin and destination cell, or station plus direction) and the detour limit are open.</li>
+  <li>Group travel (one request with several people) does not occur in our data.</li>
+</ul>
+<p><b>What pooling changes when it is added</b>:</p>
+<table>
+  <tr><th style="width:20%">Part</th><th style="width:9%">Code part</th><th style="width:35%">With pooling (future)</th><th>Now (no pooling)</th></tr>
+  <tr><td>Evaluation matching</td><td>1 Matching</td><td>one vehicle ↔ one pickup group; it takes up to \(c_k\) riders, and the rest form a smaller group</td><td>one vehicle ↔ one request</td></tr>
+  <tr><td>Training matching (vehicle-based OT)</td><td>1 Matching</td><td>\(M_t(z) \le \sum_k \sum_{z'} \bar c_k(z)\, x_k(z', z)\)</td><td>\(M_t(z) \le \sum_k \sum_{z'} x_k(z', z)\) (\(\bar c_k = 1\))</td></tr>
+  <tr><td>Riders per trip \(\bar c_k\)</td><td>1 Matching</td><td>\(\mathbb E[\min(c_k, N_g) \mid N_g \ge 1]\) from the demand of each group and window, the seat limit applied to random arrivals</td><td>1</td></tr>
+  <tr><td>Throughput</td><td>1 Matching</td><td>\(\bar c_k\, n_k\) riders per vehicle per step</td><td>\(n_k\) riders per vehicle per step</td></tr>
+  <tr><td>Busy time and route</td><td>1 Matching, 3 Env &amp; policy</td><td>route through several pickups and drop-offs</td><td>one pickup, one drop-off</td></tr>
+  <tr><td>Capacity for coverage</td><td>2 Objective</td><td>seats \(S^k_t = c_k\, L_k\, \mu^{A,k}_t\)</td><td>vehicles \(L_k\, \mu^{A,k}_t\)</td></tr>
+  <tr><td>Reward, JS term</td><td>2 Objective</td><td>where seats are (\(\bar S_t\)) against where riders are (\(\bar D_t\))</td><td>where vehicles are against where riders are</td></tr>
+  <tr><td>Data</td><td>–</td><td>each record's riders spread over its SA1 and ±5 min before estimating pooling</td><td>not needed</td></tr>
+</table>
+<p><b>Open decision:</b> \(c\). Either the seats \(c_k\) with \(\bar c_k\) computed from the demand, or measured or assumed constants, once the pooling window and grouping rule are chosen. Without pooling a 15-seat shuttle has no advantage over a car; the types then differ only in speed, battery and fleet size.</p>
+
+</main>
+</body>
+</html>
