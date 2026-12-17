@@ -32,6 +32,10 @@ from safe_mf.models.matching_models import (
 )
 from safe_mf.models.statistical_model import StatisticalMatching #, GNNStatisticalMatching
 
+# Xun Li let Claude modify (2026-12-16): hook for the fleet of adapters/mel_simulator.py (three vehicle types, scooter
+# battery), in training and evaluation. None (the default) keeps the paper's step unchanged.
+FLEET = None
+
 
 class VehicleRepositioningSimultaneous(Env):
     def __init__(
@@ -261,6 +265,8 @@ class VehicleRepositioningSimultaneous(Env):
         policy_optimization: bool = False,
         train_matching_model: bool = False
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        if FLEET is not None and self.exec_type == 'train':  # Xun Li let Claude modify (2026-12-16): fleet training hook.
+            return FLEET.train_step(self, policy, step, exploration, policy_optimization, train_matching_model)
         mu = self.mu
         act_dim = self.action_dim
         if self.origin_destination_matrix.ndim == 2:
@@ -328,12 +334,16 @@ class VehicleRepositioningSimultaneous(Env):
             matching_process = self.real_world_matching
             with torch.no_grad():
                 ra_states = self.ra_states
+                if FLEET is not None:  # Xun Li let Claude modify (2026-12-16): fleet evaluation hook A, the policy for the fleet.
+                    policy = FLEET.eval_policy(self, step, policy)
                 ra_control_actions, ra_repositioned_states_next = (
                     self.get_repositioned_states(ra_states, mu, demand_matrix, policy, exploration, mf_transition=False, step=step)
                 )
                 ra_controlled_probs = ra_control_actions[:, act_dim:act_dim + 1].flatten()
                 controlled_uniform = torch.rand(size=ra_controlled_probs.shape, device=self.device)
                 mask_controlled = controlled_uniform <= ra_controlled_probs
+                if FLEET is not None:  # Xun Li let Claude modify (2026-12-16): fleet evaluation hook B, keeps only the vehicles in service.
+                    ra_states, mask_controlled, ra_repositioned_states_next = FLEET.before_matching(self, step, ra_states, mask_controlled, ra_repositioned_states_next)
                 ra_repositioned_states = ra_states[mask_controlled]
                 ra_repositioned_states_next = ra_repositioned_states_next[mask_controlled]
                 ra_available_states = ra_states[~mask_controlled]
@@ -375,6 +385,8 @@ class VehicleRepositioningSimultaneous(Env):
         mu_next = mu_repositioned_next + mu_matched_next + mu_cruising_next
         a5 = mu.sum(), mu_repositioned.sum(), mu_matched.sum(), mu_cruising.sum()
         self.mu = mu_next
+        if FLEET is not None and self.exec_type == 'eval':  # Xun Li let Claude modify (2026-12-16): fleet evaluation hook C, puts the vehicles out of service back.
+            FLEET.after_step(self, step, mask_controlled, matched_mask)
         lifted_reward = self.lifted_reward(
             mu_repositioned, mu_matched, mu_cruising, 
             mu_repositioned_next, mu_matched_next, mu_cruising_next,

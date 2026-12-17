@@ -9,6 +9,7 @@
      New Section 12, known gaps: car and shuttle charging at stations, with partial charging decided by demand.
      Matching radius: the paper's 834 m for every type (was a 5-min pickup limit, T_pick), with a warning in Section 4.
      No pooling for now: a notice at the top of the Summary and Section 12.2 (pooling as future work, the parts it affects, c open).
+     Section 12.3: the fleet-size gap (a trained policy fits one demand-to-fleet ratio).
      Road factor gamma removed (not measured, not in the paper): distances are straight lines; r_k, N_swap, b_min and the numbers updated. -->
 <html lang="en">
 <head>
@@ -562,6 +563,19 @@
   <tr><td>Data</td><td>–</td><td>each record's riders spread over its SA1 and ±5 min before estimating pooling</td><td>not needed</td></tr>
 </table>
 <p><b>Open decision:</b> \(c\). Either the seats \(c_k\) with \(\bar c_k\) computed from the demand, or measured or assumed constants, once the pooling window and grouping rule are chosen. Without pooling a 15-seat shuttle has no advantage over a car; the types then differ only in speed, battery and fleet size.</p>
+
+<h3>12.3 Fleet size: one trained policy per demand-to-fleet ratio (future work)</h3>
+<!-- Xun Li let Claude modify (2026-12-16): new subsection, the fleet-size gap (a policy is trained for one demand per vehicle). -->
+<p><b>The gap.</b> The mean-field policy works with shares: \(\mu^k_t\) is the share of type \(k\)'s fleet in each state, and its demand input \(\delta_t\) is requests ÷ \(L\). It scales when the fleet and the demand change <b>together</b> (every share stays the same), which is the scalability the paper claims. Changing <b>only</b> the fleet size changes the problem: halving the fleet from 3,900 to 1,950 doubles the demand per vehicle, so \(\delta_t\) is twice anything the policy saw in training. The policy still runs, but it has not learned what to do when vehicles are scarce. Today every fleet size, or fleet mix, needs its own data build (\(\delta_t\) is divided by \(L\)) and its own training run, about 27 min each.</p>
+<p><b>Why it matters.</b> Choosing the fleet size and mix (Section 11) means comparing many fleet sizes. Real days also differ from the average day used in training (busy dates have up to about 15% more requests in a step), which is the same problem on a smaller scale.</p>
+<table>
+  <tr><th style="width:28%">Option</th><th>How</th><th style="width:28%">Cost</th></tr>
+  <tr><td>Retrain per fleet size (now)</td><td>rebuild the data with <code>--fleet_size</code>, new configs, train, evaluate</td><td>about 30 min per fleet size; the cleanest comparison</td></tr>
+  <tr><td>Evaluate a trained policy on another fleet size</td><td>rebuild the data and the evaluation configs only</td><td>a few minutes; a robustness test, not a fair comparison</td></tr>
+  <tr><td>Train one policy over a range of fleet sizes</td><td>draw the fleet size (or a demand scale) for each training episode, so the policy sees many demand-per-vehicle ratios</td><td>a change to the training model and the data input (requests in absolute numbers and \(L\) per episode); longer training</td></tr>
+  <tr><td>Give the policy the fleet size as an input</td><td>add \(L\) (or demand per vehicle) to the policy's input, together with the option above</td><td>a small change to <code>MelFleetPolicy</code></td></tr>
+</table>
+<p><b>To check:</b> evaluate the same policy at several fleet sizes (e.g. 3,900, 2,900, 1,950) against policies retrained at each size; the gap between them shows how much a single policy loses.</p>
 
 </main>
 </body>

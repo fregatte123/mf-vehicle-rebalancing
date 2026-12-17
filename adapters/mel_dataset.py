@@ -23,6 +23,7 @@ Writes into <out_dir>/<scenario>/:
         irsd_decile (M,)                    IRSD decile of the home SA1 (NaN = no decile)
         origin_x, origin_y (M,)             where the request starts (EPSG:28355): FM the home, LM the station
         home_x, home_y (M,)                 the home end (EPSG:28355)
+        dest_x, dest_y (M,)                 where the trip ends (EPSG:28355): FM the station, LM the home
     <N>pct-u/demand_matrix.npy              (T+1, G*G) rows 0..T-1: mean requests per cell and step over the dates,
                                             divided by the fleet size L (the policy's forecast); row T: mu_0
     <N>pct-u/origin_destination_matrix.npy  (T, G*G, G*G) float32: share of step-t requests from cell o going to each cell
@@ -159,7 +160,9 @@ def main():
     np.savez_compressed(os.path.join(scenario_dir, 'days.npz'), dates=np.array(dates), lam=lam.astype(np.float32),
                         step=t, minute=np.floor(since % step).astype(int), fm=fm,
                         irsd_decile=kept['irsd_decile'].to_numpy(dtype=float),
-                        origin_x=kept['start_x'].to_numpy(), origin_y=kept['start_y'].to_numpy(), home_x=home_x, home_y=home_y)
+                        origin_x=kept['start_x'].to_numpy(), origin_y=kept['start_y'].to_numpy(), home_x=home_x, home_y=home_y,
+                        dest_x=kept['end_x'].to_numpy(), dest_y=kept['end_y'].to_numpy())
+    # Xun Li let Claude modify (2026-12-16): dest_x, dest_y added (each record's own trip end, for the fleet evaluation).
 
     # ---- summary ----
     per_date = lam.sum(1)

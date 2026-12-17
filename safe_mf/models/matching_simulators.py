@@ -9,6 +9,10 @@ from safe_mf.utils.utils import index_to_cell, cells_to_index, states_to_cell
 from typing import Tuple, List, Optional
 from tqdm import tqdm
 
+# Xun Li let Claude modify (2026-12-16): hook for the fleet of adapters/mel_simulator.py: a function (requests, vehicles)
+# -> bool matrix of the pairs allowed (a scooter's battery). None (the default) keeps the paper's matching unchanged.
+PAIR_FILTER = None
+
 
 class GlobalMatchingProcess:
 	def __init__(
@@ -189,6 +193,8 @@ class GlobalMatchingProcess:
 		# Trick to avoid infeasible matching
 		threshold = 10
 		distance_matrix[distance_matrix > self.matching_radius] = threshold
+		if PAIR_FILTER is not None:  # Xun Li let Claude modify (2026-12-16): fleet hook, pairs not allowed count as out of reach.
+			distance_matrix[~PAIR_FILTER(requests, vehicles)] = threshold
 		try:
 			matched_requests, matched_vehicles = linear_sum_assignment(distance_matrix)
 			pickup_distances = distance_matrix[matched_requests, matched_vehicles]

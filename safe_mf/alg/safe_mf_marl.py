@@ -95,6 +95,7 @@ class SafeMFMARL:
             (self.exec_type == 'eval') 
             & (self.framework in {'mfc', 'mfrl'})
             & (optimizer_cfg['type'] != 'dummy_policy')
+            & (not optimizer_cfg.get('checkpoint'))  # Xun Li let Claude modify (2026-12-16): a checkpoint named in the config is used as it is.
         ):
             best_reward = float('-inf')
             best_run = None
