@@ -21,12 +21,34 @@ Fleet training (docs/heterogeneous_fleet_design.html, no pooling): a training co
 policy for three vehicle types (shuttle, car, e-scooter with a battery). MelFleetModel is called by the hook line at
 the top of VehicleRepositioningSimultaneous.step and reuses the paper's helpers once per population layer;
 MelFleetPolicy is the paper's MFPolicy with the type and battery layer in each state and a go-swap output.
+
+Fleet ratio and mix (fleet configs): --fleet_ratio k sets the fleet to L = k x fleet.peak_requests vehicles (vehicles
+per peak-step request), --fleet_mix the share of each type (in fleet.types order, summing to 1; without it the
+config's mix is kept), and --checkpoint picks the trained policy an evaluation uses. The config is then written to
+<config folder>/generated/<config name>[_k<100 k>][_mix<% per type>][_from-...].yaml, with a header naming the source
+config and the flags; commit it with the results it produced. It is self-contained (running it without flags gives the
+same run; the demand the fleet model sees is rescaled from the data's L to this L), and every fleet (and policy) gets
+its own results folder. --write_config only writes it:
+
+    PYTHONPATH=. python adapters/mel_simulator.py --config configs/training/<fleet>_run1.yaml --fleet_ratio 0.5 \
+        --fleet_mix 0.1 0.5 0.4 --write_config
+    PYTHONPATH=. python adapters/mel_simulator.py --config configs/training/generated/<fleet>_run1_k050_mix10-50-40.yaml
+    PYTHONPATH=. python adapters/mel_simulator.py --config configs/evaluation/<fleet>.yaml --fleet_ratio 0.5 \
+        --fleet_mix 0.1 0.5 0.4 --checkpoint mel_mfc_training/<fleet>_run1_k050_mix10-50-40_<run_id>/checkpoints/policy/policy_final.pt
+
+Every run (with or without these flags) also writes <its results folder>/config.yaml: the config it used, with the
+command on top.
 """
 # Xun Li let Claude modify (2026-12-16): the docstring above adds the fleet training; imports for it.
+# Xun Li let Claude modify (2026-12-18): the docstring above adds --fleet_ratio, --fleet_mix, --checkpoint, --write_config
+# and the config.yaml kept in each results folder.
 import argparse
 import json
+import re  # Xun Li let Claude modify (2026-12-18): for --checkpoint (the policy's fleet ratio in its run name)
 import runpy
 import sys
+import time  # Xun Li let Claude modify (2026-12-18): to find a run folder named by its start time
+from datetime import date  # Xun Li let Claude modify (2026-12-18): the date in a generated config's header
 from pathlib import Path
 
 import numpy as np
@@ -64,6 +86,7 @@ class MelRequestSimulator(sim.GlobalRequestSimulator):
         cls.x0, cls.y0, cls.side = sq['center_x'] - sq['side_m'] / 2, sq['center_y'] - sq['side_m'] / 2, sq['side_m']
         cls.T, cls.step_min = meta['horizon_T'], meta['step_min']
         cls.grid = sq['grid']   # Xun Li let Claude modify (2026-12-16): kept for the fleet training.
+        cls.fleet_L = meta['fleet_size_L']   # Xun Li let Claude modify (2026-12-18): the L the data's demand is divided by.
         cls.by_step = [np.flatnonzero(cls.z['step'] == t) for t in range(cls.T)]
         cls.rng = np.random.default_rng(seed)
         known = list(cls.z['dates'])
@@ -140,6 +163,9 @@ class MelFleetModel:
         if self.L.sum() != num_vehicles:
             raise SystemExit(f'fleet.types has {self.L.sum():.0f} vehicles, real_world_matching_cfg.num_vehicles is {num_vehicles}')
         self.share = self.L / self.L.sum()                               # L_k / L
+        # Xun Li let Claude modify (2026-12-18): the data's demand is requests / its L; x this gives requests / this
+        # fleet's L (--fleet_ratio). 1 when the fleet is the data's, so nothing changes without the flag.
+        self.demand_scale = R.fleet_L / self.L.sum()
         self.v0 = np.array([x['speed_empty'] for x in t], float)         # km/h
         self.range = np.array([x.get('range_km', 0) for x in t], float)  # km; 0 = battery not tracked
         self.battery = cfg.get('battery', True)
@@ -216,7 +242,8 @@ class MelFleetModel:
             self.points = env.perturb_cell_centers(env.cell_centers)
             self.mu = [env.mu.clone() if b in (None, self.B - 1) else torch.zeros_like(env.mu) for k, b in self.layers]
             self.swap = {k: [torch.zeros_like(env.mu) for _ in range(max(1, self.countdown[k].max()))] for k in self.tracked}
-        demand = env.demand_matrix[step]                                 # (1, cells): requests / L
+        # Xun Li let Claude modify (2026-12-18): x demand_scale, requests / this fleet's L (--fleet_ratio).
+        demand = env.demand_matrix[step] * self.demand_scale             # (1, cells): requests / L
         od = env.origin_destination_matrix[step]
         # the policy: every layer's representative points, with the type (one-hot) and the battery layer
         rows = []
@@ -293,7 +320,7 @@ class MelFleetModel:
         served = (matched * supply).sum() / demand.sum()
         js = js_divergence(normalize_distributions(available), normalize_distributions(demand)).squeeze()
         reward = 0.5 * (served - js + 1)
-        nxt_demand = env.demand_matrix[min(step + 1, T - 1)]
+        nxt_demand = env.demand_matrix[min(step + 1, T - 1)] * self.demand_scale  # Xun Li let Claude modify (2026-12-18)
         in_service = torch.zeros(1, n, device=dev)       # next step's vehicles in service, scooters at the reserve left out
         phi = torch.zeros((), device=dev)
         for (k, b), m in zip(self.layers, self.mu):
@@ -357,7 +384,8 @@ class MelFleetModel:
                 on = in_service & (fleet.kind == k) & ((layer == b) if b is not None else True)
                 mu_in.append(np.bincount(cells[on], minlength=n) / fleet.L[k])
             mu_in = torch.tensor(np.concatenate(mu_in), dtype=torch.float32, device=dev).reshape(1, -1)
-            a = policy(torch.cat([states, onehot, level], 1), mu_in, demand, exploration, step_)
+            # Xun Li let Claude modify (2026-12-18): x demand_scale, requests / this fleet's L (--fleet_ratio).
+            a = policy(torch.cat([states, onehot, level], 1), mu_in, demand * fleet.demand_scale, exploration, step_)
             move = a[:, :2] / torch.clamp(a[:, :2].norm(dim=1, keepdim=True), min=1.0)
             move = move * torch.tensor(fleet.reach[fleet.kind], dtype=torch.float32, device=dev).reshape(-1, 1)
             fleet.swap_draw = np.random.random(n_veh) < ((a[:, 2] + 1) / 2).cpu().numpy() * (layer >= 0)
@@ -586,15 +614,121 @@ class MelFleetPolicy(MFPolicy):
         return super().forward(states, z, demand[:, :0], exploration, step)
 
 
+# Xun Li let Claude modify (2026-12-18): new function, the config for --fleet_ratio, --fleet_mix and --checkpoint.
+def fleet_ratio_config(cfg, folder, k, mix, checkpoint, config_path):
+    """The config with the fleet set to L = k x fleet.peak_requests vehicles (k: vehicles per peak-step request; without
+    k, the config's fleet size), split by the shares mix (in fleet.types order; without mix, the config's mix) and
+    rounded by largest remainder so the types sum to L; num_vehicles = L and, for an evaluation, num_agents = L; and the
+    checkpoint replaced. Written as <config name>[_k<100 k>][_mix<% per type>][_from-...].yaml in a generated/ folder
+    next to the config (a header names the source config and the flags); main.py names the run after the config file,
+    so each fleet and policy gets its own results folder. The file is self-contained: running it without flags gives the
+    same run. An existing file with the same settings is left as it is. Returns its path."""
+    name = Path(config_path).stem
+    if k is not None or mix:
+        fleet = cfg.get('fleet') or {}
+        names = list(fleet.get('types', {}))
+        if not names:
+            raise SystemExit('--fleet_ratio and --fleet_mix need a config with a fleet: section')
+        base = np.array([fleet['types'][n]['vehicles'] for n in names], float)
+        L = int(base.sum())
+        if k is not None:
+            if k <= 0 or 'peak_requests' not in fleet:
+                raise SystemExit('--fleet_ratio needs k > 0 and a fleet: section with peak_requests (the training '
+                                 'data\'s meta.json requests_per_step.peak)')
+            peak = json.load(open(folder.parent / 'meta.json'))['requests_per_step']['peak']
+            if cfg['exec_type'] != 'eval' and abs(peak - fleet['peak_requests']) > 1:
+                print(f"warning: fleet.peak_requests {fleet['peak_requests']} is not this training data's peak {peak}")
+            L = int(np.floor(k * fleet['peak_requests'] + 0.5))
+            name += f'_k{int(round(k * 100)):03d}'
+        if mix:
+            if len(mix) != len(names) or min(mix) <= 0 or abs(sum(mix) - 1) > 1e-3:
+                raise SystemExit(f'--fleet_mix needs {len(names)} shares > 0 summing to 1, in the order {names} '
+                                 '(to drop a type, remove it from fleet.types)')
+            base = np.array(mix, float)
+            name += '_mix' + '-'.join(f'{round(100 * x, 1):g}'.replace('.', 'p') for x in mix)
+        exact = L * base / base.sum()
+        counts = np.floor(exact).astype(int)
+        for i in np.argsort(counts - exact)[:L - counts.sum()]:   # largest remainders get the missing vehicles
+            counts[i] += 1
+        if counts.min() == 0:
+            raise SystemExit(f'the fleet {dict(zip(names, counts.tolist()))} has a type with no vehicles')
+        for n, c in zip(names, counts):
+            fleet['types'][n]['vehicles'] = int(c)
+        cfg['model']['real_world_matching_cfg']['num_vehicles'] = L
+        if cfg['exec_type'] == 'eval':
+            cfg['model']['num_agents'] = L
+    if checkpoint:
+        cfg['model']['optimizer_cfg']['checkpoint'] = checkpoint
+        run = Path(checkpoint).parents[2].name if len(Path(checkpoint).parents) > 2 else Path(checkpoint).stem
+        tags = re.findall(r'_(k\d{3}|mix[0-9p]+(?:-[0-9p]+)*)(?=_)', run)   # the policy's own fleet, else its run id
+        name += '_from-' + ('-'.join(tags) if tags else run.rsplit('_', 1)[-1])
+    src = Path(config_path)
+    out = (src.parent if src.parent.name == 'generated' else src.parent / 'generated') / f'{name}.yaml'
+    body = yaml.safe_dump(cfg, sort_keys=False)
+    if out.exists() and out.read_text().split('\n', 2)[-1] == body:   # the same settings: keep the file (and its date)
+        return out
+    flags = ([f'--fleet_ratio {k:g}'] if k is not None else []) + \
+            (['--fleet_mix ' + ' '.join(f'{x:g}' for x in mix)] if mix else []) + \
+            ([f'--checkpoint {checkpoint}'] if checkpoint else [])
+    if out.exists():
+        print(f'note: {out} is rewritten with other settings')
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(f'# Generated by adapters/mel_simulator.py on {date.today()} from {src.as_posix()}\n'
+                   f'# with {" ".join(flags)}. Regenerate rather than edit.\n' + body)
+    return out
+
+
+# Xun Li let Claude modify (2026-12-18): new function, every run keeps the config it used and the command.
+def keep_run_config(cfg, config_path, command, evaluating, started=None):
+    """<results folder>/config.yaml: the config file the run used, with the command that started it on top. The
+    folder is <logdir or eval_logdir>/<config name>_<run_id>, as safe_mf/main.py names it; without a run_id main.py
+    adds its start time, so the newest such folder made since `started` is used (call after the run)."""
+    logdir = cfg.get('eval_logdir' if evaluating else 'logdir')
+    if not logdir:
+        return None
+    root, stem = Path(logdir.split('/')[-1]), Path(config_path).stem
+    if cfg.get('run_id') is not None:
+        run_dir = root / f"{stem}_{cfg['run_id']}"
+    else:
+        found = [p for p in root.glob(f'{stem}_*') if started is not None and p.is_dir() and p.stat().st_mtime >= started]
+        if not found:
+            return None
+        run_dir = max(found, key=lambda p: p.stat().st_mtime)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / 'config.yaml').write_text(f'# Run by: python {command}\n# Config file: {Path(config_path).as_posix()}\n'
+                                         + Path(config_path).read_text())
+    return run_dir / 'config.yaml'
+
+
 def main():
     ap = argparse.ArgumentParser(description='Run a training or evaluation config, replaying real dates.')
     ap.add_argument('--config', required=True, help='a training (exec_type: train) or evaluation (exec_type: eval) config')
     ap.add_argument('--dates', nargs='*', default=None, help='dates (YYYY-MM-DD) the days take in turn (default: random order)')
     ap.add_argument('--seed', type=int, default=0, help='seed of the date order and request counts')
+    # Xun Li let Claude modify (2026-12-18): --fleet_ratio, --fleet_mix and --checkpoint (see the docstring); without them
+    # nothing changes.
+    ap.add_argument('--fleet_ratio', type=float, default=None,
+                    help='fleet configs: fleet size L = k x fleet.peak_requests (vehicles per peak-step request), mix kept')
+    ap.add_argument('--fleet_mix', type=float, nargs='+', default=None,
+                    help='fleet configs: share of each type, in fleet.types order, > 0 and summing to 1')
+    ap.add_argument('--checkpoint', default=None, help="the trained policy an evaluation uses instead of the config's")
+    # Xun Li let Claude modify (2026-12-18): --write_config, only write the generated config.
+    ap.add_argument('--write_config', action='store_true',
+                    help='only write the config of --fleet_ratio / --fleet_mix / --checkpoint to generated/, do not run')
     args = ap.parse_args()
+    command = ' '.join(['adapters/mel_simulator.py'] + sys.argv[1:])  # Xun Li let Claude modify (2026-12-18): for config.yaml
     cfg = yaml.safe_load(open(args.config))
     folder = Path(cfg['model']['input_data_path'])
     evaluating = cfg['exec_type'] == 'eval'
+    config_path = args.config  # Xun Li let Claude modify (2026-12-18): the config main.py runs
+    if args.fleet_ratio is not None or args.fleet_mix or args.checkpoint:
+        config_path = str(fleet_ratio_config(cfg, folder, args.fleet_ratio, args.fleet_mix, args.checkpoint, args.config))
+        print(f"config {config_path}: {cfg['model']['real_world_matching_cfg']['num_vehicles']} vehicles"
+              + (f", types {({n: t['vehicles'] for n, t in cfg['fleet']['types'].items()})}" if cfg.get('fleet') else ''))
+    elif args.write_config:
+        raise SystemExit('--write_config needs --fleet_ratio, --fleet_mix or --checkpoint')
+    if args.write_config:   # Xun Li let Claude modify (2026-12-18): written, not run
+        return
 
     marl.REQUEST_ROWS = MelRequestSimulator.load(folder, args.dates, args.seed, keep=evaluating)
     sim.GlobalRequestSimulator = MelRequestSimulator
@@ -615,11 +749,18 @@ def main():
             sim.GlobalVehicleSimulator = MelVehicleSimulator
             envmod.GlobalMatchingProcess = MelMatchingProcess
             sim.PAIR_FILTER = fleet_pairs                # a scooter is not matched to a trip beyond its battery
-    sys.argv = ['safe_mf/main.py', '--config', args.config]
+    # Xun Li let Claude modify (2026-12-18): config_path (the --fleet_ratio / --checkpoint config) instead of args.config;
+    # the run's results folder keeps the config it used and the command (before the run when its name is known).
+    started = time.time()
+    kept = keep_run_config(cfg, config_path, command, evaluating) if cfg.get('run_id') is not None else None
+    sys.argv = ['safe_mf/main.py', '--config', config_path]
     runpy.run_path('safe_mf/main.py', run_name='__main__')
+    kept = kept or keep_run_config(cfg, config_path, command, evaluating, started)
+    if kept:
+        print(f'config kept in {kept}')
 
     if evaluating:
-        results = Path(cfg['eval_logdir'].split('/')[-1]) / f"{Path(args.config).stem}_{cfg['run_id']}" / folder.parent.name / folder.name
+        results = Path(cfg['eval_logdir'].split('/')[-1]) / f"{Path(config_path).stem}_{cfg['run_id']}" / folder.parent.name / folder.name
         # Xun Li let Claude modify (2026-12-16): k kept for fleet<k>.npz as well.
         k = max(int(p.stem[len('requests'):]) for p in results.glob('requests*.npy'))
         MelRequestSimulator.save(results, k)
