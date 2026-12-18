@@ -17,6 +17,8 @@
      assumptions of mean-field control: large populations, shares only, a fixed mix, one population), with checks. -->
 <!-- Xun Li let Claude modify (2026-12-18): new Section 12.6, fleet size hidden in the matching (the policy input has no
      fleet size, but m_t comes from the actual vehicles), training over fleet-to-demand ratios and fleet compositions. -->
+<!-- Xun Li let Claude modify (2026-12-18): Section 12.1 adds the two charging scenarios for cars and shuttles (chargers at the
+     57 rail stations, or today's public fast chargers), with the literature, the data and the overlay check. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -545,6 +547,32 @@
   <tr><td>Cost</td><td>the car and shuttle mean fields grow from 625 to about 625 × \(B\) plus the plugged-in states at the 57 stations</td></tr>
 </table>
 <p class="muted">New symbols: \(g\) plugged in; \(p_C, p_U\) probabilities to go charge and to unplug; \(P_k, E_k\) charging power and battery energy; \(\chi(b)\) charging slow-down near full; \(\varepsilon_k\) reserve limit of type \(k\); \(\sigma, U_\sigma\) a station and its number of plugs.</p>
+
+<!-- Xun Li let Claude modify (2026-12-18): two charging scenarios for cars and shuttles, decided 2026-12-18. -->
+<p><b>Two charging scenarios</b> (decided 2026-12-18). They differ only in where cars and shuttles charge; demand, fleet, model and evaluation stay the same. Scooters keep swapping at the 57 stations in both: swap cabinets are the operator's own facility, not public chargers.</p>
+<table>
+  <tr><th style="width:18%"></th><th>Scenario 1 (base): chargers at the 57 rail stations</th><th>Scenario 2: today's public network</th></tr>
+  <tr><td>Charger sites</td><td>the 57 rail stations in the 13.9 km square</td><td>the real public DC fast chargers (≥ 50 kW) in the square, from OpenStreetMap and Open Charge Map (a dated snapshot)</td></tr>
+  <tr><td>Where a car or shuttle charges</td><td>its nearest station \(\psi(z)\), at distance \(d_{\mathrm{st}}(z)\), as for the scooter swap</td><td>its nearest real fast-charging site</td></tr>
+  <tr><td>Power</td><td>car 100 kW, shuttle 115 kW (the estimates above; Nakao et al. 2025 use 125 kW rapid chargers for electric minibuses)</td><td>each site's own kW from the data</td></tr>
+  <tr><td>Plugs \(U_\sigma\)</td><td>unlimited at first, then a sensitivity test with limited plugs</td><td>socket counts from the data, for the capacity test</td></tr>
+  <tr><td>What it represents</td><td>a planned build-out: the operator installs chargers at its own hubs</td><td>what exists today, shared with private EV drivers</td></tr>
+</table>
+<p><b>Basis in the literature.</b> Studies place chargers in three ways: at fixed hubs given in advance, at every node, or by an optimisation or rule.</p>
+<ul>
+  <li><b>Fixed hub at the transit station:</b> Nakao et al. (2025), a demand-responsive feeder service (first and last mile) with electric minibuses, put a charging station with several chargers at the transit station (rapid 125 kW, super-fast 220 kW, plus overnight slow charging at the depot), with limited chargers per station.</li>
+  <li><b>A station at every node:</b> Turan, Pedarsani &amp; Alizadeh (2020) assume a charging station at each node "without loss of generality", with unlimited plugs and discrete battery levels (20 kWh in 5 units of 4 kWh, one unit per 5-min step).</li>
+  <li><b>Optimised or generated sites:</b> Vosooghi et al. (2019) place stations by p-median and maximum-coverage optimisation (60 plugs of 22 kW per station, 4.17 vehicles per plug, also battery-swap stations); Chen, Kockelman &amp; Hanna (2016) generate stations with a greedy algorithm, so their number depends mainly on vehicle range; Bauer et al. (2018) start with a charger everywhere and remove the least used ones (the last two as summarised by Vosooghi et al.). Paparella et al. (2025) site stations on a battery-layer network, like our scooter layers, and find joint optimisation beats a heuristic placement by about 1%.</li>
+</ul>
+<p>Across these studies a plug serves about 2 to 20 vehicles, depending on charger power; that is the range for the plug-limit test.</p>
+<p><b>Data for scenario 2.</b> No single open dataset is complete:</p>
+<ul>
+  <li>OpenStreetMap (<code>amenity=charging_station</code>): location, kW per socket (<code>socket:&lt;type&gt;:output</code>), sockets per type; ODbL (attribution, share-alike for published derived data).</li>
+  <li>Open Charge Map: connectors with kW and count, public or private use, status, last-verified date; the licence is set per location (mostly CC BY or CC BY-SA).</li>
+  <li>Victoria's <i>Government Funded Public EV Chargers</i> (Data.Vic): state-funded sites only (location, kW, plug types, owner; CC BY), as a cross-check.</li>
+</ul>
+<p>Keep public DC fast chargers inside the square, merge duplicates within about 50 m and record the download date. AC chargers (7–22 kW) are left out: 22 kW adds about 7 kWh in a 20-min step, about 9% of a car battery. Caveats: public chargers are shared with private drivers, and the data is a snapshot.</p>
+<p><b>To check first:</b> overlay the real fast chargers on the 57 stations. For each station, the distance to its nearest real fast charger, and how many stations have one within about 500 m. This shows whether scenario 1 describes today's network or a future build-out. In the code the scenario would be one setting, e.g. <code>fleet: chargers: stations</code> or <code>public</code>.</p>
 
 <h3>12.2 Pooling (future work)</h3>
 <!-- Xun Li let Claude modify (2026-12-16): new subsection, pooling postponed; the parts it affects and the open choice of c. -->
