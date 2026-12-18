@@ -82,6 +82,9 @@ class OptimalTransport(object):
 		self.num_intervals = num_intervals
 		self.linspace_x = linspace_x.cpu().numpy()
 		self.linspace_y = linspace_y.cpu().numpy()
+		# Xun Li let Claude modify (2026-12-12): zone centres, so transport costs use unit-square distances (paper, Appendix B).
+		self.centers_x = (self.linspace_x[:-1] + self.linspace_x[1:]) / 2
+		self.centers_y = (self.linspace_y[:-1] + self.linspace_y[1:]) / 2
 		self.matching_radius = num_matching_cell_neighbors
 		self.cruising_cost = cruising_cost
 		self.probs_scaling_exp = probs_scaling_exp
@@ -133,24 +136,29 @@ class OptimalTransport(object):
 		graph = self.create_2_norm_neighbor_graph(mu_available, rho)
 		# flow_cost, flow_dict = nx.network_simplex(graph)
 		flow_dict = nx.min_cost_flow(graph)
-		matched_proportions = self._compute_matched_proportions_from_flowdict(flow_dict)
+		# Xun Li let Claude modify (2026-12-12): also pass the graph, to read each zone's full supply.
+		matched_proportions = self._compute_matched_proportions_from_flowdict(flow_dict, graph)
 		if self.weight_matrix is not None:
 			matched_proportions = matched_proportions * self.weight_matrix
 
 		return matched_proportions
 
 
-	def _compute_matched_proportions_from_flowdict(self, flow_dict):
+	# Xun Li let Claude modify (2026-12-12): added the graph argument.
+	def _compute_matched_proportions_from_flowdict(self, flow_dict, graph):
 		matched_proportions = np.ndarray(self.num_cells)
 		for i in range(self.num_intervals):
 			for j in range(self.num_intervals):
 				cell_idx = cells_to_index((i,j), self.num_intervals)
-				supply = flow_dict['source'][f'mu_{i}_{j}']
+				# Xun Li let Claude modify (2026-12-12): divide the matched flow by the zone's full supply (source -> mu edge capacity), not by
+				# the flow routed through the zone; surplus supply goes source -> dummy_sink and never enters it.
+				supply = graph['source'][f'mu_{i}_{j}']['capacity']
+				routed = flow_dict['source'][f'mu_{i}_{j}']
 				cruising = flow_dict[f'mu_{i}_{j}']['sink']
 				if supply == 0:
 					matched_proportions[cell_idx] = 0
 				else:
-					matched_proportions[cell_idx] = 1 - cruising / supply
+					matched_proportions[cell_idx] = (routed - cruising) / supply
 
 		return matched_proportions
 
@@ -221,7 +229,8 @@ class OptimalTransport(object):
 				neighbors = get_neighboring_cells((i, j), self.matching_radius, self.num_intervals)
 				for (k,l) in neighbors:
 					end = f"rho_{k}_{l}"
-					dist = np.sqrt((i - k) ** 2 + (j - l) ** 2)
+					# Xun Li let Claude modify (2026-12-12): distance between zone centres in unit-square coordinates (was in cell-index units).
+					dist = np.sqrt((self.centers_x[i] - self.centers_x[k]) ** 2 + (self.centers_y[j] - self.centers_y[l]) ** 2)
 					# For 2 norm the cost is also scaled up
 					graph.add_edge(
 						start,

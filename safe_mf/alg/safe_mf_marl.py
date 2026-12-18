@@ -19,6 +19,11 @@ from safe_mf.utils.data import normalize_distributions
 from safe_mf.utils.utils import find_best_ckpt, find_last_ckpt, find_last, find_exact, extract_digits
 from safe_mf.models.bechmarks import evaluate_benchmark
 
+# Xun Li let Claude modify (2026-12-13): optional least number of request rows each evaluation step is padded to.
+# None (the default) changes nothing; a replayed day (adapters/mel_simulator.py) can have more requests.
+# Xun Li let Claude modify (2026-12-15): the comment above names the current replay script.
+REQUEST_ROWS = None
+
 
 class SafeMFMARL:
     def __init__(
@@ -90,6 +95,7 @@ class SafeMFMARL:
             (self.exec_type == 'eval') 
             & (self.framework in {'mfc', 'mfrl'})
             & (optimizer_cfg['type'] != 'dummy_policy')
+            & (not optimizer_cfg.get('checkpoint'))  # Xun Li let Claude modify (2026-12-16): a checkpoint named in the config is used as it is.
         ):
             best_reward = float('-inf')
             best_run = None
@@ -223,6 +229,8 @@ class SafeMFMARL:
         inference_times = np.zeros(n_repeats)
         max_demand = torch.sum(self.env.demand_matrix, dim=(1, 2)).max()
         max_num_requests = int(max_demand * self.num_agents)
+        if REQUEST_ROWS is not None:  # Xun Li let Claude modify (2026-12-13): room for a replayed day's requests.
+            max_num_requests = max(max_num_requests, REQUEST_ROWS)
         ( 
             train_ra_states, train_mus_available, train_demands, train_matching_probs,
             visualization_ra_repositioned_states, visualization_ra_matched_states,

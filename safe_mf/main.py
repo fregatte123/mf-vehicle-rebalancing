@@ -63,6 +63,8 @@ def main():
 
     if config['device'] == 'cuda:0' and torch.cuda.is_available():
         device = config["device"]
+    elif config['device'] == 'mps' and torch.backends.mps.is_available():  # Xun Li let Claude modify (2026-12-16): Apple GPU.
+        device = "mps"
     else:
         device = "cpu"
     print(f"Using device: {device}")

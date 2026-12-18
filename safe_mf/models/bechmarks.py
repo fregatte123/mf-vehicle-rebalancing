@@ -166,7 +166,8 @@ def execute_episode(
         ra_cruising_states_next = get_cruising_states(ra_cruising_states, mf_transition=False)
         ra_matched_next_cnt = generate_counts_from_states(ra_matched_states_next, linspace_x, linspace_y, num_cells, num_intervals)
         ra_cruising_next_cnt = generate_counts_from_states(ra_cruising_states_next, linspace_x, linspace_y, num_cells, num_intervals)
-        mu_cnt_next = ra_repositioned_cnt + ra_matched_next_cnt + ra_cruising_next_cnt
+        # Xun Li let Claude modify (2026-12-12): count repositioned vehicles at their destinations (was ra_repositioned_cnt, the origins).
+        mu_cnt_next = ra_repositioned_next_cnt + ra_matched_next_cnt + ra_cruising_next_cnt
         mus_cnt.append(mu_cnt_next)
 
         mu_repositioned = mf_deterministic_step(ra_repositioned_states)

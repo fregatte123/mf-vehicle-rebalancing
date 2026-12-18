@@ -9,6 +9,10 @@ from safe_mf.utils.utils import index_to_cell, cells_to_index, states_to_cell
 from typing import Tuple, List, Optional
 from tqdm import tqdm
 
+# Xun Li let Claude modify (2026-12-16): hook for the fleet of adapters/mel_simulator.py: a function (requests, vehicles)
+# -> bool matrix of the pairs allowed (a scooter's battery). None (the default) keeps the paper's matching unchanged.
+PAIR_FILTER = None
+
 
 class GlobalMatchingProcess:
 	def __init__(
@@ -189,6 +193,8 @@ class GlobalMatchingProcess:
 		# Trick to avoid infeasible matching
 		threshold = 10
 		distance_matrix[distance_matrix > self.matching_radius] = threshold
+		if PAIR_FILTER is not None:  # Xun Li let Claude modify (2026-12-16): fleet hook, pairs not allowed count as out of reach.
+			distance_matrix[~PAIR_FILTER(requests, vehicles)] = threshold
 		try:
 			matched_requests, matched_vehicles = linear_sum_assignment(distance_matrix)
 			pickup_distances = distance_matrix[matched_requests, matched_vehicles]
@@ -388,7 +394,8 @@ class GlobalVehicleSimulator:
 		upper_bound_y = self.linspace_y[cells_y + 1] - y
 		lower_bound = np.column_stack([lower_bound_x, lower_bound_y])
 		upper_bound = np.column_stack([upper_bound_x, upper_bound_y])
-		self.vehicles[available, -2:] += truncnorm(lower_bound, upper_bound, 0, self.cruising_std).rvs()
+		# Xun Li let Claude modify (2026-12-12): scipy truncnorm takes bounds in standard deviations, so divide them by the scale.
+		self.vehicles[available, -2:] += truncnorm(lower_bound / self.cruising_std, upper_bound / self.cruising_std, 0, self.cruising_std).rvs()
 		
 
 class LocalMatchingProcess:
@@ -673,10 +680,12 @@ class LocalVehicleSimulator:
 		cells_x = self.cells_x[self.available]
 		lower_bound_x = self.linspace_x[cells_x] - x
 		upper_bound_x = self.linspace_x[cells_x + 1] - x
-		self.vehicles[self.available, -2] += truncnorm(lower_bound_x, upper_bound_x, 0, self.cruising_std).rvs()
+		# Xun Li let Claude modify (2026-12-12): scipy truncnorm takes bounds in standard deviations, so divide them by the scale.
+		self.vehicles[self.available, -2] += truncnorm(lower_bound_x / self.cruising_std, upper_bound_x / self.cruising_std, 0, self.cruising_std).rvs()
 		y = self.vehicles[self.available, -1]
 		cells_y = self.cells_y[self.available]
 		lower_bound_y = self.linspace_y[cells_y] - y
 		upper_bound_y = self.linspace_y[cells_y + 1] - y
-		self.vehicles[self.available, -1] += truncnorm(lower_bound_y, upper_bound_y, 0, self.cruising_std).rvs()
+		# Xun Li let Claude modify (2026-12-12): scipy truncnorm takes bounds in standard deviations, so divide them by the scale.
+		self.vehicles[self.available, -1] += truncnorm(lower_bound_y / self.cruising_std, upper_bound_y / self.cruising_std, 0, self.cruising_std).rvs()
 
