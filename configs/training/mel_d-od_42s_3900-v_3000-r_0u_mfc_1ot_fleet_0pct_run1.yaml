@@ -57,6 +57,8 @@ training:
   warmup_steps: 0
   n_repeats: 1
 fleet:                  # fleet training, no pooling (one rider per trip); the mix is a placeholder (3,900 = num_vehicles)
+  # Xun Li let Claude modify (2026-12-18): peak_requests, for --fleet_ratio k (adapters/mel_simulator.py).
+  peak_requests: 3000   # busiest step's mean requests in the training data (its meta.json); --fleet_ratio k: k x this vehicles
   types:                # vehicles, speed driving empty (km/h), battery range (km, 0 = not tracked)
     shuttle: {vehicles: 200, speed_empty: 30, range_km: 0}
     car:     {vehicles: 2500, speed_empty: 30, range_km: 0}
