@@ -11,6 +11,12 @@
      No pooling for now: a notice at the top of the Summary and Section 12.2 (pooling as future work, the parts it affects, c open).
      Section 12.3: the fleet-size gap (a trained policy fits one demand-to-fleet ratio).
      Road factor gamma removed (not measured, not in the paper): distances are straight lines; r_k, N_swap, b_min and the numbers updated. -->
+<!-- Xun Li let Claude modify (2026-12-18): new Section 12.4, the swap-cost gap (go-swap costs nothing in the objective, so the
+     trained policies swap far more than the battery needs), with the evaluation evidence and options. -->
+<!-- Xun Li let Claude modify (2026-12-18): new Section 12.5, the mean-field gap (some changes, alone or mixed, may break the
+     assumptions of mean-field control: large populations, shares only, a fixed mix, one population), with checks. -->
+<!-- Xun Li let Claude modify (2026-12-18): new Section 12.6, fleet size hidden in the matching (the policy input has no
+     fleet size, but m_t comes from the actual vehicles), training over fleet-to-demand ratios and fleet compositions. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -576,6 +582,92 @@
   <tr><td>Give the policy the fleet size as an input</td><td>add \(L\) (or demand per vehicle) to the policy's input, together with the option above</td><td>a small change to <code>MelFleetPolicy</code></td></tr>
 </table>
 <p><b>To check:</b> evaluate the same policy at several fleet sizes (e.g. 3,900, 2,900, 1,950) against policies retrained at each size; the gap between them shows how much a single policy loses.</p>
+
+<h3>12.4 Swapping costs nothing in the objective (future work)</h3>
+<!-- Xun Li let Claude modify (2026-12-18): new subsection, the swap-cost gap, with the fleet evaluations of 16 and 18 Dec. -->
+<p><b>The gap.</b> Go-swap (\(p_S\)) has no cost in the objective. The reward counts riders served and the JS term, plus the barriers \(\beta_S, \beta_B\), and nothing counts swaps. A swap takes the scooter out of service for \(N^{\mathrm{swap}}(z)\) steps and brings it back full, at a station. Stations are where many last-mile riders start, so a swap also works as a <b>free move to a busy place with a full battery</b>. Its only cost is the service lost while the scooter is out, and that is almost nothing while the fleet is larger than the demand needs (3,900 vehicles, Section 12.3). So the policy learns to swap far more than the battery needs, which the Summary's "use go-swap early, in quiet hours" did not foresee.</p>
+
+<p><b>Evidence</b> (request-level fleet evaluation, test days, 10 replayed dates, 3,900 vehicles):</p>
+<table>
+  <tr><th style="width:34%"></th><th>Fleet, no rebalancing (battery rule only)</th><th>Fleet, MFC (trained 16 Dec)</th><th>Fleet, MFC (trained 18 Dec)</th></tr>
+  <tr><td>Swaps per scooter per day</td><td>0.78</td><td>3.80</td><td><b>8.07</b></td></tr>
+  <tr><td>Scooters in a swap: mean / most at once</td><td>3.7% / 10%</td><td>17.9% / 35%</td><td><b>37.9% / 48%</b></td></tr>
+  <tr><td>Scooters in a swap in the training model (mean, one replayed day)</td><td>–</td><td>7.9%</td><td>20.9%</td></tr>
+  <tr><td>Km per scooter per day</td><td>26</td><td>25</td><td>22</td></tr>
+  <tr><td>Trips per vehicle per day: shuttle / car / scooter</td><td>11.6 / 11.3 / 9.9</td><td>11.5 / 11.6 / 9.7</td><td>12.4 / 12.3 / 8.5</td></tr>
+  <tr><td>Riders served (all requests)</td><td>84.9%</td><td>85.7%</td><td>86.8%</td></tr>
+</table>
+<ul>
+  <li>A scooter drives 22–26 km a day, less than its 30 km range, so the battery alone needs under one swap a day. The 18 Dec policy swaps each scooter 8 times a day, about once every 1.75 h.</li>
+  <li>Riders served still rise, because cars and shuttles take over the scooters' trips and the fleet is oversized. With a tight fleet each swapping scooter would cost riders.</li>
+  <li>The training model and the evaluation disagree (21% against 38% in a swap for the 18 Dec policy), so the training model also understates what swapping does.</li>
+</ul>
+
+<p><b>Why it matters.</b> Real swaps are not free: staff time and battery handling at the station, battery wear, a limited number of charged batteries and swap slots per station, and the empty drive to the station. A policy that keeps a third of the scooters out of service would not be accepted by an operator, and the gain it reports comes from a move the real system would charge for.</p>
+
+<p><b>Options:</b></p>
+<table>
+  <tr><th style="width:24%">Option</th><th style="width:9%">Code part</th><th>How</th></tr>
+  <tr><td>Cost per swap in the reward</td><td><span class="part p2">2 Objective</span></td><td>\(\tilde r_t = \tfrac12\big(r_t + \lambda_S\, \beta_S + \lambda_B\, \beta_B\big)\ \hl{-\ c_{\mathrm{sw}}\, \omega_t}\), \(\quad \omega_t = \sum_{s:\, w = 0} \mu^{\mathrm{sc}}_t(s)\, p_S(s)\), the share of scooters that start a swap in step \(t\). The weight \(c_{\mathrm{sw}}\) is open (e.g. set so that a swap is worth less than the riders a scooter serves while it is out).</td></tr>
+  <tr><td>Swap only when the battery is low</td><td><span class="part p3">3 Env &amp; policy</span></td><td>a hard rule \(p_S(s) = 0\) unless \(b \le b_{\mathrm{swap}}\), e.g. the lowest two layers; removes the free move but also the policy's choice of when to swap</td></tr>
+  <tr><td>Swap capacity per station</td><td><span class="part p2">2 Objective</span></td><td>swaps started at station \(\sigma\) in a step at most its slots \(U^{\mathrm{sw}}_\sigma\): \(L_{\mathrm{sc}} \sum_{s:\, \psi(s) = \sigma} \mu^{\mathrm{sc}}_t(s)\, p_S(s) \le U^{\mathrm{sw}}_\sigma\), as another log barrier</td></tr>
+  <tr><td>Count the drive to the station</td><td><span class="part p2">2 Objective</span></td><td>the empty km to the station (\(d_{\mathrm{st}}(z)\)) charged like repositioning km, in the reward and in the metrics</td></tr>
+</table>
+<p class="muted">New symbols: \(c_{\mathrm{sw}}\) cost weight of one swap; \(\omega_t\) share of scooters starting a swap in step \(t\); \(w = 0\) in service (no countdown); \(b_{\mathrm{swap}}\) highest battery layer allowed to swap; \(\sigma, U^{\mathrm{sw}}_\sigma\) a station and its swaps per step; \(L_{\mathrm{sc}}\) number of scooters.</p>
+<p><b>To check:</b> with the change, swaps per scooter per day in the evaluation come close to what the battery needs (under 1 at today's 22–26 km a day), the share in a swap in training and evaluation agree, and riders served do not fall below no rebalancing. Testing it on a smaller fleet (Section 12.3) shows the cost of swapping more clearly.</p>
+
+<h3>12.5 Do the changes still satisfy mean-field control? (future work)</h3>
+<!-- Xun Li let Claude modify (2026-12-18): new subsection, the mean-field gap; vehicles per state from the 520 operational cells. -->
+<p><b>The gap.</b> Mean-field control rests on a few assumptions. If they hold, a policy trained on the mean field also works for the real fleet of individual vehicles, with an error that shrinks as the fleet grows (about \(1/\sqrt{L}\)). Several of our changes, alone or mixed together, may break them. None has been checked yet. The training model and the request-level evaluation already disagree on swapping (21% against 38% of scooters in a swap, Section 12.4), which is one sign that the mean field and the real fleet differ.</p>
+<table>
+  <tr><th style="width:17%">Assumption</th><th style="width:17%">Paper</th><th>Where the proposal may break it</th><th style="width:25%">How to check</th></tr>
+  <tr><td><b>Many vehicles in each state</b> (law of large numbers)</td><td>one population: 3,900 cars on 520 operational cells, 7.5 per cell</td><td>three populations, two of them thin: shuttles 0.38 per cell (200 vehicles); scooters 0.38 per cell and battery layer (1,200 over 520 × 6 states); cars 4.8 per cell. A share \(\mu^k_t(s)\) of 0.3 vehicles stands for a state that really holds 0 or 1 vehicle. The error grows like \(1/\sqrt{L_k}\) for each type, not \(1/\sqrt{L}\).</td><td>per type and step, the distance between the training model's \(\mu^k_t\) and the vehicles' actual distribution in the request-level evaluation, under the same policy; repeat for larger shuttle fleets</td></tr>
+  <tr><td><b>Only shares matter</b> (no fixed absolute numbers)</td><td>reward, matching and accessibility all in shares of the fleet</td><td>the <span class="dkb dc">distribution → count</span> rows of Section 4 (seats \(c_k L_k \mu^{A,k}_t\), riders \(D_t\), the capacitated OT) keep the mean-field limit only if every \(L_k\) and the demand grow together. Some numbers don't grow: swap slots and charger plugs per station (12.1, 12.4), the 5-min batch and the 834 m radius, and the pickup groups \(N_g \sim \mathrm{Poisson}(m_g)\): pooling depends on how dense the riders are (12.2).</td><td>scaling test: every \(L_k\) and the demand × 2, 5, 10 with the same policy; with mean-field behaviour the metrics settle as the factor grows, and the change from × 1 shows the error at today's size</td></tr>
+  <tr><td><b>A fixed mix of populations</b></td><td>one population</td><td>the mix \(L_k / L\) enters the dynamics (counts \(L_k\, \mu^k_t\)) but not the policy's input: each \(\mu^k_t\) sums to 1 within its own type. A policy is therefore right only for the mix it was trained on (12.3).</td><td>evaluate one policy at several mixes against policies retrained for each mix</td></tr>
+  <tr><td><b>Theory for one population</b></td><td>one population of identical cars</td><td>three populations coupled through one matching LP over all types and the shared coverage constraint: multi-population mean-field control. Its conditions, such as transitions and reward that change smoothly with every \(\mu^k_t\), are not checked for the coupled LP, the \(\min\) in \(g_t\), the rounding up in \(N^{\mathrm{swap}}(z)\) and the forced swap.</td><td>check the conditions term by term; numerically, small changes of each \(\mu^k_t\) should give small changes of \(\tilde r_t\) and \(\mu^k_{t+1}\)</td></tr>
+  <tr><td><b>One decision per vehicle per step</b></td><td>each vehicle is repositioned, matched once or idle in a step</td><td>vehicles freed when their trip ends make \(n_k\) trips per step, and a trip carries \(\bar c_k\) riders; the mean-field step uses these averages instead of individual trips</td><td>trips per vehicle per type and step, training model against evaluation</td></tr>
+</table>
+<p><b>Why it matters.</b> If the assumptions fail for a type, the training model predicts that type wrongly, and the policy learns from effects the real fleet doesn't have (the free swap of 12.4 may be one). The paper's scalability, one policy for any fleet size, then does not carry over to the three-population fleet either.</p>
+<p><b>Options:</b></p>
+<ul>
+  <li>Keep each population large per state: fewer battery layers \(B\), or merge shuttle and car into one population while there is no pooling (they behave alike, Section 12.2).</li>
+  <li>Express the absolute numbers per vehicle, or scale them with \(L\), so only shares remain.</li>
+  <li>Give the policy the mix \(L_k / L\) and the demand per vehicle as inputs, and train over a range of both (12.3).</li>
+  <li>Where a type stays thin, check the policy in the request-level evaluation or fine-tune it there instead of trusting the training model.</li>
+</ul>
+<p><b>To check first:</b> the scaling test and the per-type distance between the mean field and the evaluated fleet. Both need no retraining, only data built at a larger scale and the existing policy.</p>
+
+<h3>12.6 Fleet size hidden in the matching: train over fleet-to-demand ratios (future work)</h3>
+<!-- Xun Li let Claude modify (2026-12-18): new subsection, the mechanism behind 12.3 and ways to take L out of what the policy must know. -->
+<p><b>The gap.</b> The policy's inputs are shares, so they look independent of the fleet size. But the share of a cell's available vehicles that gets a rider, \(m_t(z)\) (the paper's \(m_t\), Eq. 6), comes from matching the <b>actual</b> vehicles against the <b>actual</b> riders. Written with shares the fleet size \(L\) seems to cancel, but it stays inside: for one cell,</p>
+\[m_t(z)=\frac{\text{matched flow from }z\,/\,L}{\mu^A_t(z)}=\min\!\Big(1,\ \hl{\nu_t}\,\frac{\bar D_t(z)}{\mu^A_t(z)}\Big),\qquad \hl{\nu_t=\frac{D_t}{L}}\ \text{riders per vehicle},\quad D_t=\sum_z D_t(z)\]
+<p>With the same two distributions, \(m_t\) changes with \(L\) (one cell holding 1% of the available vehicles and 1% of 3,000 riders):</p>
+<table>
+  <tr><th>Fleet size \(L\)</th><th>Vehicles in the cell</th><th>Riders in the cell</th><th>Vehicles that find a rider</th><th>\(m_t(z)\)</th></tr>
+  <tr><td>7,800</td><td>78</td><td>30</td><td>30</td><td>0.38</td></tr>
+  <tr><td>3,900</td><td>39</td><td>30</td><td>30</td><td>0.77</td></tr>
+  <tr><td>1,950</td><td>19.5</td><td>30</td><td>19.5</td><td>1.00</td></tr>
+</table>
+<p>\(m_t\) decides which vehicles move with riders (along the OD matrix) and which cruise, so it sets \(\mu_{t+1}\) and the reward. A policy trained in a world of one \(L\) has learned that world's \(m_t\). The paper's statement that no retraining is needed when the fleet size changes therefore holds for the network's form (no part of it is sized by \(L\)), not for its decisions; the paper evaluates only at \(L = 18{,}000\). Section 12.3 records the symptom; this is the mechanism. The real (request-level) matching adds a second dependence: whether a vehicle is within 834 m depends on vehicles per km², not only on \(\nu_t\).</p>
+
+<p><b>Ways to take \(L\) out of what the policy must know</b> (\(L\) cannot leave the matching itself: more riders per vehicle really means a larger matched share):</p>
+<table>
+  <tr><th style="width:22%">Option</th><th style="width:9%">Code part</th><th>How</th><th style="width:22%">Limit</th></tr>
+  <tr><td>A. Fix the ratio: size the fleet as a multiple of demand</td><td>data</td><td>\(L = \zeta\, D_{\mathrm{peak}}\), so \(\nu_t = \frac{1}{\zeta}\cdot\frac{D_t}{D_{\mathrm{peak}}}\) depends only on the shape of the day. The same policy then works for any city or demand level with the same \(\zeta\). Our data already does this (\(\zeta = 1.286\), the paper's 18,000 / 14,000)</td><td>the fleet size cannot be chosen freely (no fleet sizing); density effects remain</td></tr>
+  <tr><td>B. The policy observes the scarcity</td><td><span class="part p3">3 Env &amp; policy</span></td><td>give it, per cell or 3×3 neighbourhood, the riders per available vehicle, or last step's \(m_{t-1}(z)\); no number for \(L\). Train over a range of \(\zeta\)</td><td>works inside the trained range</td></tr>
+  <tr><td>C. The policy infers it from history</td><td><span class="part p3">3 Env &amp; policy</span></td><td>online system identification (Yu, Liu &amp; Turk 2017, UP-OSI: a small model estimates \(\nu_t\) from recent matches and the policy conditions on it), or a recurrent policy trained over many \(\zeta\)</td><td>larger model, a few steps to adapt</td></tr>
+  <tr><td>D. One robust policy, no signal</td><td>training</td><td>train over many \(\zeta\) without telling the policy</td><td>a compromise; Perrin et al. (2022) found it clearly worse than a policy that sees the context</td></tr>
+</table>
+
+<p><b>Training over \(\zeta\).</b> A set such as \(\zeta \in \{0.25, 0.5, 0.75, 1\}\) vehicles per peak-step rider spans, for about 3,000 peak riders, fleets of 750 to 3,000. By Little's law about 800 vehicles are busy at the peak (3,000 riders per 20 min, about 5 min per trip with its pickup), so \(\zeta = 0.25\) is below the minimum fleet and \(\zeta = 1\) is ample. The set is coarse: put more points near scarcity, where decisions change fastest (e.g. 0.25, 0.35, 0.5, 0.75, 1), and check at held-out values (e.g. 0.6). With several types one \(\zeta\) is not enough, since 1,000 scooters are not 1,000 shuttles:</p>
+<ul>
+  <li>one ratio per type, \(\zeta_k = L_k / D_{\mathrm{peak}}\); or</li>
+  <li>the total capacity \(\zeta^{\mathrm{cap}} = \dfrac{\sum_k L_k\, n_k\, \bar c_k\, a_k}{D_{\mathrm{peak}}}\) (riders the fleet can serve per step, per peak rider) plus the mix \(L_k / L\).</li>
+</ul>
+<p>A full grid grows fast (4 values for each of 3 types: 64 fleets). A few \(\zeta^{\mathrm{cap}}\) values times a few mixes (e.g. 4 × 3 = 12), or a Latin hypercube of 10–12 compositions over \((\zeta_{\mathrm{sh}}, \zeta_{\mathrm{ca}}, \zeta_{\mathrm{sc}})\), covers it with few points. Keep the set fixed every epoch (as Perrin et al. do): the trainer keeps the epoch with the highest reward and stops early by comparing epochs, which a random fleet per epoch would make meaningless. The policy must also see \(L_k / L\) and the scarcity (option B). Cost: one rollout per training fleet per epoch, about 3.2 s each, so 12 fleets take about 40 s per epoch, roughly 2 h for 200 epochs.</p>
+<p>At small \(\zeta\) the constraints may be infeasible at the peak (seat coverage \(g_t \ge 1 - \eta\)); a violated step gets a flat \(-10\) with no gradient (Section 9), so \(\eta\) may have to depend on \(\zeta\).</p>
+<p class="muted">New symbols: \(m_t(z)\) share of cell \(z\)'s available vehicles that get a rider; \(\mu^A_t(z) = \sum_k \frac{L_k}{L}\mu^{A,k}_t(z)\) available vehicles of all types, as a share of the fleet; \(\nu_t\) riders per vehicle in step \(t\); \(D_t\) riders in step \(t\); \(D_{\mathrm{peak}} = \max_t D_t\); \(\zeta\) fleet-to-demand ratio, vehicles per peak-step rider (called k in discussion; \(k\) is the vehicle type here); \(\zeta_k\) the same for type \(k\); \(\zeta^{\mathrm{cap}}\) total capacity per peak rider; \(a_k\) share of type \(k\) in service.</p>
+<p><b>To check:</b> train one policy per \(\zeta\) and evaluate every policy at every \(\zeta\) (a 4 × 4 matrix, like Perrin et al.'s performance matrices). The loss off the diagonal measures the hidden dependence; the diagonal gives the fleet-size curve (riders served against \(\zeta\), MFC and no rebalancing) and the reference for a single policy trained over \(\zeta\).</p>
 
 </main>
 </body>
