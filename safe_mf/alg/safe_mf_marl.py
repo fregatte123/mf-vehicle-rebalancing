@@ -393,7 +393,9 @@ class SafeMFMARL:
                         ra_cruising_states = torch.cat((ra_cruising_states, dummy_rows), dim=0)      
                         dummy_rows = -1 * torch.ones(self.num_agents - vehicles.shape[0], vehicles.shape[1], device=self.device)
                         vehicles = torch.cat((vehicles, dummy_rows), dim=0)
-                        dummy_rows = -1 * torch.ones(self.num_agents - pickup_distances.shape[0], pickup_distances.shape[1], device=self.device)
+                        # Xun Li let Claude modify (2026-12-18): one row per pickup, and a vehicle freed when its trip ends can
+                        # pick up several times in a step (fleet evaluation), so pad to the request limit too (pickups <= requests).
+                        dummy_rows = -1 * torch.ones(max(self.num_agents, max_num_requests) - pickup_distances.shape[0], pickup_distances.shape[1], device=self.device)
                         pickup_distances = torch.cat((pickup_distances, dummy_rows), dim=0) 
                         dummy_rows = -1 * torch.ones(max_num_requests - requests.shape[0], requests.shape[1], device=self.device)
                         requests = torch.cat((requests, dummy_rows), dim=0)
