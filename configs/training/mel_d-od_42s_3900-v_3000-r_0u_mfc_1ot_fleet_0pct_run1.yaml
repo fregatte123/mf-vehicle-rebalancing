@@ -3,7 +3,7 @@
 # empty (no entropy constraint; the fleet's seat-coverage and battery barriers replace it); added the fleet section.
 env_name: vehicle-repositioning-simultaneous
 logging: offline
-device: mps   # Apple GPU; safe_mf/main.py only uses a GPU for cuda:0 so far
+device: cpu   # mps gave NaN losses
 entity: user
 logdir: ~/mel_mfc_training
 run_id: 20261216
