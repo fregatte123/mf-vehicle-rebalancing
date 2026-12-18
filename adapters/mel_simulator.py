@@ -184,6 +184,16 @@ class MelFleetModel:
             out[d + 1] = out.get(d + 1, 0) + on * frac
         return [(d, torch.tensor(w, dtype=torch.float32, device=device).reshape(1, -1)) for d, w in out.items() if np.any(w)]
 
+    # Xun Li let Claude modify (2026-12-18): faster spreading, the same math as env._step_probabilistic.
+    @staticmethod
+    def spread(env, next_states, mu):
+        """env._step_probabilistic with the same result: next_mu[i*G + j] = sum_a mu[a] p0[a, i] p1[a, j], computed as
+        one (G, n) x (n, G) product instead of a (n, n) matrix filled by G slice writes (in the backward pass each
+        slice write copies the whole matrix; the fleet makes 22 calls per step)."""
+        p0 = env._apply_truncated_cdf(next_states[:, 0:1])
+        p1 = env._apply_truncated_cdf(next_states[:, 1:2])
+        return (p0.T @ (mu.reshape(-1, 1) * p1)).reshape(1, -1)
+
     @staticmethod
     def barrier(x, flat):
         """log(x) (flat: log(min(1, x))), and -10 where x <= 0, as the paper's code does for a violated constraint."""
@@ -240,20 +250,21 @@ class MelFleetModel:
             i, w = index[(k, b)], self.share[k]
             m_mat, m_idle = matched * m_av, (1 - matched) * m_av
             if b is None:
-                r_, t_, s_ = env._step_probabilistic(nxt, m_rep), m_mat @ od, env._step_probabilistic(self.points, m_idle)
+                # Xun Li let Claude modify (2026-12-18): self.spread (same math, faster) instead of env._step_probabilistic.
+                r_, t_, s_ = self.spread(env, nxt, m_rep), m_mat @ od, self.spread(env, self.points, m_idle)
                 new[i] = new[i] + r_ + t_ + s_
             else:
                 q_rep = ((nxt - self.points).norm(dim=1) * self.side_km * self.B / self.range[k]).detach().cpu().numpy()
                 r_, t_ = 0, 0
                 for drop, wt in self.split(q_rep, dev):        # repositioned: drop by the move length
-                    x = env._step_probabilistic(nxt, wt * m_rep)
+                    x = self.spread(env, nxt, wt * m_rep)  # Xun Li let Claude modify (2026-12-18): self.spread
                     j = index[(k, max(b - drop, 0))]
                     new[j], r_ = new[j] + x, r_ + x
                 for drop, wt in self.split(trip_km * self.B / self.range[k], dev):   # matched: by the mean trip length
                     x = (wt * m_mat) @ od
                     j = index[(k, max(b - drop, 0))]
                     new[j], t_ = new[j] + x, t_ + x
-                s_ = env._step_probabilistic(self.points, m_idle)
+                s_ = self.spread(env, self.points, m_idle)  # Xun Li let Claude modify (2026-12-18): self.spread
                 new[i] = new[i] + s_
             rep_next, mat_next, idle_next = rep_next + w * r_, mat_next + w * t_, idle_next + w * s_
         for k in self.tracked:                           # swaps: count down, then the new ones go to the nearest station
