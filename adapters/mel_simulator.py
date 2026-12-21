@@ -186,6 +186,7 @@ class MelFleetModel:
         charge_specs = [x.get('charge') or {} for x in t]
         self.full_charge_hours = np.array([spec.get('kwh', 0) / spec.get('kw', 1) for spec in charge_specs], float)   # 0 = swap
         self.charge_at, self.charge_to = cfg.get('charge_at', 0.2), cfg.get('charge_to', 0.8)
+        self.threshold_width = cfg.get('threshold_width', 0.03)   # Xun Li let Claude modify (2026-12-21): tau
         self.charging = cfg.get('charging', 'policy')   # Xun Li let Claude modify (2026-12-21): no reserve_km
         if self.charging not in ('rule', 'policy'):
             raise SystemExit(f"fleet.charging is {self.charging!r}: use rule or policy")
@@ -247,10 +248,12 @@ class MelFleetModel:
         # band_level (policy input), countdown (drive + charge or swap steps - 1) and back_band (the band after a charge
         # or swap). (Xun Li let Claude modify (2026-12-21): b_min, the safety band, removed.)
         self.rule_band, self.band_level, self.countdown, self.back_band = {}, {}, {}, {}
+        self.band_mid_share = {}                          # Xun Li let Claude modify (2026-12-21): band middle / range
         for k in self.tracked:
             edges, range_km, num_bands = self.band_edges_km[k], self.range[k], self.num_bands[k]
             nearest_km = self.nearest_site_km[k]                # Xun Li let Claude modify (2026-12-19): per type
             band_low_km, band_mid_km = edges[:-1], (edges[:-1] + edges[1:]) / 2
+            self.band_mid_share[k] = band_mid_km / range_km     # Xun Li let Claude modify (2026-12-21)
             # Xun Li let Claude modify (2026-12-21): the rule sends at charge_at x range (no reserve_km).
             rule_band = np.searchsorted(band_low_km, self.charge_at * range_km - 1e-9) - 1
             self.rule_band[k] = np.full(len(nearest_km), rule_band)
@@ -380,6 +383,14 @@ class MelFleetModel:
         p1 = env._apply_truncated_cdf(next_states[:, 1:2])
         return (p0.T @ (mu.reshape(-1, 1) * p1)).reshape(1, -1)
 
+    # Xun Li let Claude modify (2026-12-21): new method, go-charge by a learned threshold (1b).
+    def go_share(self, policy, k, t, level):
+        """P(go-charge) = sigmoid((threshold of type k at window step t - battery level) / threshold_width), the level
+        a share of the range; the threshold is kept in [0, charge_to] (projected after each update)."""
+        with torch.no_grad():
+            policy.charge_threshold.clamp_(0.0, self.charge_to)
+        return torch.sigmoid((policy.charge_threshold[k, t] - level) / self.threshold_width)
+
     @staticmethod
     def barrier(x, flat):
         """flat (coverage): log(min(1, x)), and -10 where x <= 0, as the paper's code does for a violated constraint.
@@ -467,7 +478,9 @@ class MelFleetModel:
                 # Xun Li let Claude modify (2026-12-21): the move check removed.
                 # Xun Li let Claude modify (2026-12-18): go-swap from the policy or, with charging: rule, the rule.
                 rule_sends = torch.tensor(b <= self.rule_band[k], device=dev).reshape(1, -1)
-                p_swap = ((a[:, 2] + 1) / 2).reshape(1, -1) if self.policy_charges else rule_sends.float()
+                # Xun Li let Claude modify (2026-12-21): go-charge from the learned threshold (1b), not the go output.
+                go = self.go_share(policy, k, step, float(self.band_mid_share[k][b])).reshape(1, 1).expand(1, n)
+                p_swap = go if self.policy_charges else rule_sends.float()
             mu = self.mu[i]
             m_rep, m_av, m_swap = (1 - p_swap) * p_rep * mu, (1 - p_swap) * (1 - p_rep) * mu, p_swap * mu
             available = available + self.share[k] * m_av
@@ -653,8 +666,11 @@ class MelFleetModel:
             move = a[:, :2] / torch.clamp(a[:, :2].norm(dim=1, keepdim=True), min=1.0)
             move = move * torch.tensor(fleet.reach[fleet.kind], dtype=torch.float32, device=dev).reshape(-1, 1)
             # Xun Li let Claude modify (2026-12-18): x policy_charges (charging: rule, the policy sends nobody).
+            # Xun Li let Claude modify (2026-12-21): P(go-charge) from the threshold (1b), each vehicle's battery.
+            share = torch.tensor(fleet.soc / np.where(fleet.range > 0, fleet.range, 1)[fleet.kind], dtype=torch.float32)
+            p_go = fleet.go_share(policy, torch.from_numpy(fleet.kind), step, share)
             fleet.swap_draw = (np.random.random(n_veh)
-                               < ((a[:, 2] + 1) / 2).cpu().numpy() * (layer >= 0) * fleet.policy_charges)
+                               < p_go.detach().cpu().numpy() * (layer >= 0) * fleet.policy_charges)
             return torch.cat([move, a[:, 3:4]], 1)       # the paper's format: move, reposition probability
 
         return act
@@ -892,9 +908,9 @@ class MelOptimalTransport(OptimalTransport):
 class MelFleetPolicy(MFPolicy):
     """The paper's MFPolicy for the three-population fleet; its network and forward are kept. Changes: each row's state
     also holds the vehicle type (one-hot), its battery level and the share of a full battery needed to reach its
-    nearest site (Xun Li let Claude modify (2026-12-19)); one more output, go-swap (go-charge for a plug-in type; in
-    [-1, 1], used as
-    (x + 1) / 2); and mu (all layers) with the demand enters through one linear layer computed once per step. The
+    nearest site (Xun Li let Claude modify (2026-12-19)); one more output, go-swap (no longer used: go-charge comes
+    from charge_threshold, Xun Li let Claude modify (2026-12-21));
+    and mu (all layers) with the demand enters through one linear layer computed once per step. The
     first layer is then W_s s + W_e (E [mu; demand]), the same functions as the paper's W [s; mu; demand], but cheap
     for 8 x 625 rows."""
 
@@ -909,6 +925,9 @@ class MelFleetPolicy(MFPolicy):
         self.model[0] = nn.Linear(state_dim + len(f.names) + 2 + h + (1 if non_stationary else 0), h)
         self.model[-2] = nn.Linear(hidden_dims[-1], self.action_dim + 1)
         self.reset_weights()
+        # Xun Li let Claude modify (2026-12-21): 1b, the go-charge threshold per type and window step (share of
+        # the range), learned with the network and started at charge_at.
+        self.charge_threshold = nn.Parameter(torch.full((len(f.names), f.num_steps), float(f.charge_at)))
 
     def forward(self, states, mu, demand, exploration=None, step=None):
         z = self.encoder(torch.cat([mu, demand], 1))     # the fleet and the demand, once per step
@@ -1078,6 +1097,17 @@ def main():
                     env.mu_init = env.demand_matrix[0].reshape(1, -1).clone()
             envmod.VehicleRepositioningSimultaneous.__init__ = windowed
         gd.MFPolicy = MelFleetPolicy
+        # Xun Li let Claude modify (2026-12-21): fleet.threshold_lr, the go-charge thresholds' own learning rate.
+        if cfg['fleet'].get('threshold_lr') and not evaluating:
+            original_gd_init = gd.GradientDescent.__init__
+
+            def threshold_lr(trainer, *init_args, **init_kwargs):
+                original_gd_init(trainer, *init_args, **init_kwargs)
+                threshold = trainer.policy.charge_threshold
+                network_group = trainer.policy_optimizer.param_groups[0]
+                network_group['params'] = [p for p in network_group['params'] if p is not threshold]
+                trainer.policy_optimizer.add_param_group({'params': [threshold], 'lr': cfg['fleet']['threshold_lr']})
+            gd.GradientDescent.__init__ = threshold_lr
         # torch.save pickles the policy by its class's module; runpy replaces __main__, so name this file mel_simulator
         sys.modules.setdefault('mel_simulator', sys.modules[__name__])
         MelFleetPolicy.__module__ = 'mel_simulator'
