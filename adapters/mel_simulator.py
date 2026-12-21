@@ -325,23 +325,28 @@ class MelFleetModel:
     # Xun Li let Claude modify (2026-12-18): replaces split (equal bands only), the same result for equal bands.
     def bands_after_drive(self, k, b, drive_km, device):
         """Band b of type k, its mass spread evenly over the band, after driving drive_km (cells,): a list of
-        (band, weight (1, cells)), the share of each cell's mass that lands on that band (below 0: band 0)."""
+        (band, weight (1, cells)), the share of each cell's mass that lands on that band; band -1: below 0 km, stranded
+        (Xun Li let Claude modify (2026-12-21); was counted in band 0)."""
         edges = self.band_edges_km[k]
         low_km, high_km = edges[b] - drive_km, edges[b + 1] - drive_km
         landed = []
         for band in range(b + 1):
-            weight = ((np.minimum(high_km, edges[band + 1]) - (np.maximum(low_km, edges[band]) if band > 0 else low_km))
+            weight = ((np.minimum(high_km, edges[band + 1]) - np.maximum(low_km, edges[band]))
                       / (edges[b + 1] - edges[b]))
             weight = np.clip(weight, 0, None)
             if np.any(weight > 0):
                 landed.append((band, torch.tensor(weight, dtype=torch.float32, device=device).reshape(1, -1)))
+        # Xun Li let Claude modify (2026-12-21): the share below 0 km, stranded.
+        ran_out = np.clip(np.minimum(high_km, 0) - low_km, 0, None) / (edges[b + 1] - edges[b])
+        if np.any(ran_out > 0):
+            landed.append((-1, torch.tensor(ran_out, dtype=torch.float32, device=device).reshape(1, -1)))
         return landed
 
     # Xun Li let Claude modify (2026-12-19): new method, the bands after one go-charge step (Section 4e).
     def bands_after_charge_step(self, k, b):
         """Band b of type k, its mass spread evenly over the band, after one go-charge step from each cell: + the km
         charged (up to charge_to x range), - the km driven. Returns (bands, weights (bands, cells)); a cell's weights
-        sum to 1."""
+        sum to 1; band -1: below 0 km, stranded (Xun Li let Claude modify (2026-12-21); was counted in band 0)."""
         edges, cap_km = self.band_edges_km[k], self.charge_to * self.range[k]
         gained_km = (self.charge_km_per_step[k] * self.charge_share_of_step[k] if edges[b] < cap_km
                      else 0 * self.charge_share_of_step[k])
@@ -352,10 +357,14 @@ class MelFleetModel:
         bands, weights = [], []
         for band in range(top_band + 1):
             overlap = np.clip((high_km if band == top_band else np.minimum(high_km, edges[band + 1]))
-                              - (low_km if band == 0 else np.maximum(low_km, edges[band])), 0, None)
+                              - np.maximum(low_km, edges[band]), 0, None)
             if np.any(overlap > 0):
                 bands.append(band)
                 weights.append(overlap / (edges[b + 1] - edges[b]))
+        ran_out = np.clip(np.minimum(high_km, 0) - low_km, 0, None)   # Xun Li let Claude modify (2026-12-21)
+        if np.any(ran_out > 0):
+            bands.append(-1)
+            weights.append(ran_out / (edges[b + 1] - edges[b]))
         return np.array(bands), np.array(weights)
 
     # Xun Li let Claude modify (2026-12-18): faster spreading, the same math as env._step_probabilistic.
@@ -502,10 +511,16 @@ class MelFleetModel:
                 r_, t_ = 0, 0
                 for band, wt in self.bands_after_drive(k, b, move_km, dev):        # repositioned: by the move
                     x = self.spread(env, nxt, wt * m_rep)  # Xun Li let Claude modify (2026-12-18): self.spread
+                    if band < 0:                         # Xun Li let Claude modify (2026-12-21): ran out, stranded
+                        self.stranded[k] = self.stranded[k] + x
+                        continue
                     j = index[(k, band)]
                     new[j], r_ = new[j] + x, r_ + x
                 for band, wt in self.bands_after_drive(k, b, mean_trip_km, dev):   # matched: by the mean trip
                     x = (wt * m_mat) @ od
+                    if band < 0:                         # Xun Li let Claude modify (2026-12-21): ran out, stranded
+                        self.stranded[k] = self.stranded[k] + x
+                        continue
                     j = index[(k, band)]
                     new[j], t_ = new[j] + x, t_ + x
                 s_ = self.spread(env, self.points, m_idle)  # Xun Li let Claude modify (2026-12-18): self.spread
@@ -526,6 +541,9 @@ class MelFleetModel:
                     bands, weights = self.charge_band_weights[(k, b)]
                     charged = (weights * m_swap) @ self.one_step_to_site[k]
                     for row, band in enumerate(bands):
+                        if band < 0:                     # Xun Li let Claude modify (2026-12-21): ran out, stranded
+                            self.stranded[k] = self.stranded[k] + charged[row:row + 1]
+                            continue
                         new[index[(k, int(band))]] = new[index[(k, int(band))]] + charged[row:row + 1]
                     continue
                 countdown = self.countdown[k][b]
@@ -539,7 +557,8 @@ class MelFleetModel:
             self.swap[k] = fresh
         self.mu = new
         env.mu = sum(self.share[k] * m for (k, b), m in zip(self.layers, self.mu)) + \
-            sum(self.share[k] * s for k in self.tracked for s in self.swap[k])
+            sum(self.share[k] * s for k in self.tracked for s in self.swap[k]) + \
+            sum(self.share[k] * s for k, s in self.stranded.items())   # Xun Li let Claude modify (2026-12-21)
         # reward: riders served / riders and the two barriers (Xun Li let Claude modify (2026-12-21): JS removed)
         served = (matched * supply).sum() / self.window_riders   # Xun Li let Claude modify (2026-12-21): part of SR
         nxt_demand = env.demand_matrix[min(step + 1, T - 1)] * self.demand_scale  # Xun Li let Claude modify (2026-12-18)
