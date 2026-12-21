@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-21): commit status: this log committed with the docs; 12-18 and 12-19 code committed. -->
+<!-- Xun Li let Claude modify (2026-12-20): new file, change log of the work dated 2026-12-16 (the three-population fleet:
+     design doc, training and evaluation hooks), committed in 71f6805 and 039b1b2 and merged into main by PR #1. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-16: the three-population fleet</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+
+  /* Xun Li let Claude modify (2026-12-20): left contents nav */
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; } pre { white-space: pre-wrap; } .f { white-space: normal; }
+</style></head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-16</a><a href="#commit">Commit status</a><a href="#s-1-design-doc-71f6805">1. Design doc (71f6805)</a><a href="#s-2-fleet-training-039b1b2">2. Fleet training (039b1b2)</a><a href="#s-3-fleet-evaluation-039b1b2">3. Fleet evaluation (039b1b2)</a><a href="#s-4-hooks-in-the-paper-s-code-safe-mf">4. Hooks in the paper&#x27;s code (safe_mf/)</a><a href="#s-5-data-configs-notebook-design-doc">5. Data, configs, notebook, design doc</a><a href="#s-6-later-changes-to-this-work">6. Later changes to this work</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-16: the three-population fleet</h1>
+<div class="muted">Work tagged <code>Xun Li let Claude modify (2026-12-16)</code>. Before: <a href="change_log_2026-12-15_melbourne_data_replay.html">change log 2026-12-15</a> (Melbourne data and day replay). Next: <a href="change_log_2026-12-18_fleet_ratio_training_speed.html">change log 2026-12-18 (committed)</a>. Design: <a href="heterogeneous_fleet_design.html">design doc</a>.</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-20):
+<table>
+  <tr><th>Part</th><th>Commit</th><th>Committed?</th></tr>
+  <tr><td>Design doc for the three-population fleet</td><td><code>71f6805</code> (2026-12-16 02:58)</td><td><span class="tag cmt">committed · pushed · in main</span></td></tr>
+  <tr><td>Fleet training and evaluation hooks, dataset destinations, fleet configs, notebook Section 17, design doc 12.3</td><td><code>039b1b2</code> (committed 2026-12-18 00:34; the code is tagged 2026-12-16)</td><td><span class="tag cmt">committed · pushed · in main</span></td></tr>
+  <tr><td>Merge into main</td><td><code>6c8005c</code>, pull request #1 (2026-12-18 17:30)</td><td><span class="tag cmt">merged</span></td></tr>
+  <tr><td>This change log</td><td>—</td><td><span class="tag" style="background:#d3f0dc;color:#1a6b35">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+</table></div>
+<div class="note">Nothing is dated 2026-12-17: no commit and no code tag. Work from late on 12-17 is most likely in <code>039b1b2</code>, committed just after midnight under the 2026-12-16 tag.</div>
+
+<h2 id="s-1-design-doc-71f6805">1. Design doc (<code>71f6805</code>)</h2>
+<p><code>docs/heterogeneous_fleet_design.html</code>, new (568 lines):</p>
+<ul>
+  <li>shuttle, car and e-scooter as three mean-field populations, compared with Jusup et al. (2026) formula by formula (differences highlighted, code part and symbols per row);</li>
+  <li>the objective term by term;</li>
+  <li>the e-scooter battery swap with a log-barrier reserve;</li>
+  <li>matching in 5-minute batches with the paper's 834 m radius (with a warning);</li>
+  <li>evidence from the Melbourne runs;</li>
+  <li>known gaps: car and shuttle charging, pooling.</li>
+</ul>
+
+<h2 id="s-2-fleet-training-039b1b2">2. Fleet training (<code>039b1b2</code>)</h2>
+<table>
+  <tr><th style="width:20%">Part</th><th>What it does</th></tr>
+  <tr><td><code>MelFleetModel</code></td><td>the training model of the three populations, called by a hook at the top of the environment's step: one mean field per type (and per battery layer for the scooter); the policy gives every layer a move, a go-swap probability and a reposition probability; the paper's optimal-transport matching of all types' available vehicles; scooter battery layers drop with the distance and swaps count down at the nearest station; reward ½(served − JS + 1) plus a seat-coverage barrier and a battery-reserve barrier</td></tr>
+  <tr><td><code>MelFleetPolicy</code></td><td>the paper's <code>MFPolicy</code> with the vehicle type (one-hot) and the battery layer added to each row's state, one more output (go-swap), and the mean field with the demand entering through one linear layer computed once per step</td></tr>
+  <tr><td>Device</td><td>the fixed tables follow the environment's device (CPU or Apple GPU)</td></tr>
+</table>
+
+<h2 id="s-3-fleet-evaluation-039b1b2">3. Fleet evaluation (<code>039b1b2</code>)</h2>
+<table>
+  <tr><th style="width:20%">Part</th><th>What it does</th></tr>
+  <tr><td>Hooks A, B, C (<code>eval_policy</code>, <code>before_matching</code>, <code>after_step</code>)</td><td>vehicle by vehicle: each vehicle's type, battery, swap countdown and busy rounds, kept in the order of the environment's vehicles; the policy per vehicle; vehicles out of service taken out before the matching and put back after</td></tr>
+  <tr><td><code>MelVehicleSimulator</code></td><td>vehicles with a type and a busy time: a matched vehicle drives the pickup at its empty speed and the trip at its loaded speed, moves to the rider's drop-off and is free again, also within the step; a scooter below its reserve takes no more trips</td></tr>
+  <tr><td><code>MelMatchingProcess</code></td><td>the paper's matching unchanged; records each match's pickup distance and the rider's own trip</td></tr>
+  <tr><td><code>fleet_pairs</code></td><td>the pairs allowed: a scooter takes a request only if it can drive the pickup and the trip and still reach a station</td></tr>
+  <tr><td>Results</td><td><code>fleet&lt;k&gt;.npz</code> next to the requests: per run, step and type the vehicles in service, out, sent to swap, matched, trips and km</td></tr>
+</table>
+
+<h2 id="s-4-hooks-in-the-paper-s-code-safe-mf">4. Hooks in the paper's code (<code>safe_mf/</code>)</h2>
+<p>Small, tagged and off by default (the paper's behaviour is unchanged when no fleet is set):</p>
+<table>
+  <tr><th style="width:34%">File</th><th>Hook</th></tr>
+  <tr><td><code>safe_mf/envs/vehicle_repositioning_simultaneous.py</code></td><td><code>FLEET = None</code>; in training the step calls <code>FLEET.train_step</code>; in evaluation hooks A, B and C</td></tr>
+  <tr><td><code>safe_mf/models/matching_simulators.py</code></td><td><code>PAIR_FILTER = None</code>: pairs it does not allow count as out of reach</td></tr>
+  <tr><td><code>safe_mf/alg/safe_mf_marl.py</code></td><td>a checkpoint named in the config is used as it is</td></tr>
+  <tr><td><code>safe_mf/main.py</code></td><td><code>device: mps</code> uses the Apple GPU when available</td></tr>
+</table>
+
+<h2 id="s-5-data-configs-notebook-design-doc">5. Data, configs, notebook, design doc</h2>
+<ul>
+  <li><code>adapters/mel_dataset.py</code>: <code>days.npz</code> also saves each trip's destination (<code>dest_x</code>, <code>dest_y</code>: first mile the station, last mile the home), for the fleet evaluation.</li>
+  <li>Three fleet configs (training, MFC evaluation, no-rebalancing evaluation): 3,900 vehicles as 200 shuttles, 2,500 cars, 1,200 scooters (the mix a placeholder); only scooters with a battery (30 km, 6 layers of 5 km).</li>
+  <li><code>notebooks/paper_metrics.ipynb</code>: reads the fleet runs; new Section 17 (vehicle types and battery).</li>
+  <li>Design doc: the fleet-size gap (Section 12.3).</li>
+</ul>
+
+<h2 id="s-6-later-changes-to-this-work">6. Later changes to this work</h2>
+<ul>
+  <li><b>2026-12-18 (committed):</b> faster spreading and the HiGHS matching for training; <code>--fleet_ratio</code>, <code>--fleet_mix</code>, <code>--checkpoint</code>; CPU instead of MPS (NaN losses); see <a href="change_log_2026-12-18_fleet_ratio_training_speed.html">change log 2026-12-18 (committed)</a>.</li>
+  <li><b>2026-12-18 and 12-19 (committed in <code>03a4b82</code> on 2026-12-21):</b> a battery for every type, charging, bands per type, policy groups, charging sites; see <a href="change_log_2026-12-18_battery_charging_every_type.html">2026-12-18</a> and <a href="change_log_2026-12-19_charging_sites_groups_window.html">2026-12-19</a>.</li>
+</ul>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-20): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>

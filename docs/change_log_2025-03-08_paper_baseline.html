@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-21): commit status: this log committed with the docs. -->
+<!-- Xun Li let Claude modify (2026-12-20): new file, the starting point: the paper's original code (Jusup et al.), commits 18c22d5, 82e90b4, 2ba18d1, 16a98a2. Not a change by this project. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baseline 2025-03-08: the paper's original code</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .ups { background: #eaeef2; color: #59636e; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+
+  /* Xun Li let Claude modify (2026-12-20): left contents nav */
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; } pre { white-space: pre-wrap; } .f { white-space: normal; }
+</style></head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Baseline 2025-03-08</a><a href="#commit">Commit status</a><a href="#s-1-what-the-original-code-contains">1. What the original code contains</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Baseline 2025-03-08: the paper's original code</h1>
+<div class="muted">The starting point of the repository: the code published with Jusup et al. (2026), <i>TR-C</i> 188:105705. Not a change by this project. Next: <a href="change_log_2026-12-12_paper_bug_fixes.html">change log 2026-12-12</a>.</div>
+<div class="commit" id="commit"><b>Commit status</b>:
+<table>
+  <tr><th>Part</th><th>Commit</th><th>Committed?</th></tr>
+  <tr><td>Initial commit (LICENSE, README)</td><td><code>18c22d5</code>, <code>82e90b4</code> (2025-03-07, mjusup1501)</td><td><span class="tag ups">upstream</span></td></tr>
+  <tr><td>The code, configs and trained policies</td><td><code>2ba18d1</code> (2025-03-08, Matej Jusup)</td><td><span class="tag ups">upstream</span></td></tr>
+  <tr><td>README update</td><td><code>16a98a2</code> (2025-03-08)</td><td><span class="tag ups">upstream</span></td></tr>
+  <tr><td>This change log</td><td>—</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+</table></div>
+
+<h2 id="s-1-what-the-original-code-contains">1. What the original code contains</h2>
+<table>
+  <tr><th style="width:32%">Part</th><th>Files</th></tr>
+  <tr><td>Environment</td><td><code>safe_mf/envs/vehicle_repositioning_simultaneous.py</code> (the mean-field step, rewards, evaluation with representative agents), <code>env.py</code></td></tr>
+  <tr><td>Learning</td><td><code>safe_mf/alg/safe_mf_marl.py</code> (training and evaluation loops, MFC and MFRL), <code>models/gradient_descent.py</code> (policy optimisation), <code>models/policy.py</code> (<code>MFPolicy</code>)</td></tr>
+  <tr><td>Matching</td><td><code>models/matching_models.py</code> (optimal transport, cell-level approximation), <code>models/matching_simulators.py</code> (the request-level global matching simulator), <code>models/statistical_model.py</code></td></tr>
+  <tr><td>Benchmarks</td><td><code>models/bechmarks.py</code>, <code>models/lp_rebalancers.py</code> (LP static and real-time)</td></tr>
+  <tr><td>Utilities</td><td><code>safe_mf/utils/</code> (data, distributions, entropy, reward, transition, parser)</td></tr>
+  <tr><td>Configs</td><td><code>configs/*/trc_0wg-d-od_18s_18k-v_14k-r_0u_*.yaml</code> (Shenzhen, 18 steps): no rebalancing, LP, MFC(0.5), MFRL</td></tr>
+  <tr><td>Trained policies</td><td>four <code>policy_final.pt</code> checkpoints</td></tr>
+  <tr><td>Entry point</td><td><code>safe_mf/main.py</code></td></tr>
+</table>
+<p>How this code relates to the paper, and its bugs and design differences: <code>docs/paper_vs_code.md</code>.</p>
+
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-20): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-21): commit status: this log and design doc Section 4e committed with the docs. -->
+<!-- Xun Li let Claude modify (2026-12-21): commit status: the code and configs are committed in 03a4b82 (not pushed); names renamed for readability. -->
+<!-- Xun Li let Claude modify (2026-12-20): left contents nav (section links, the section in view highlighted, a link to all change logs). -->
+<!-- Xun Li let Claude modify (2026-12-20): new file, change log of the changes made on 2026-12-19 (charging sites per
+     type, go-charge decided each step, the charger distance as a policy input, rows with vehicles only, policy groups,
+     the time window and the start battery, the measured scenario), with the commit status of each part. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-19: charging sites, policy groups, time window</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .rep { background: #eaeef2; color: #59636e; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+
+  /* Xun Li let Claude modify (2026-12-20): left contents nav */
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; } pre { white-space: pre-wrap; } .f { white-space: normal; }
+</style></head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-19</a><a href="#commit">Commit status</a><a href="#s-1-changes-in-adapters-mel-simulator-py">1. Changes in adapters/mel_simulator.py</a><a href="#s-2-changes-in-the-fleet-configs">2. Changes in the fleet configs</a><a href="#s-3-new-files">3. New files</a><a href="#s-4-docs-of-this-day">4. Docs of this day</a><a href="#s-5-checks-and-test-runs-no-results-commit">5. Checks and test runs (no results committed)</a><a href="#s-6-to-be-replaced">6. To be replaced</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-19: charging sites, policy groups, time window</h1>
+<div class="muted">Changes made on 19 December 2026. Before: <a href="change_log_2026-12-18_battery_charging_every_type.html">change log 2026-12-18</a>; after: <a href="change_log_2026-12-20_objective_battery.html">change log 2026-12-20</a>. Design: <a href="heterogeneous_fleet_design.html">design doc</a> Sections 3a and 4e; evidence: <a href="av_type_selection.html">AV type selection</a>.</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-21, after <code>03a4b82</code>):
+<table>
+  <tr><th>Part</th><th>Committed?</th></tr>
+  <tr><td>Code: <code>adapters/mel_simulator.py</code> (every block tagged 2026-12-19)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
+  <tr><td>Configs: the three fleet configs (measured scenario, <code>charge_sites</code>, <code>policy_groups</code>)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
+  <tr><td>Charging-site files <code>configs/charging_sites/melbourne_car.csv</code>, <code>melbourne_shuttle.csv</code></td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
+  <tr><td>Design doc: Section 4e, pointers in 3a and 12.1</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+  <tr><td>Docs of this day: <code>av_type_selection.html</code>, <code>charging_sites_map.html</code>, design doc Section 3a</td><td><span class="tag cmt">committed</span> in <code>2892545</code> (not pushed yet)</td></tr>
+  <tr><td>Evidence copies <code>docs/evidence/</code></td><td>kept local (git-ignored)</td></tr>
+  <tr><td>This change log</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+</table></div>
+<div class="note">Every changed code block is tagged <code>Xun Li let Claude modify (2026-12-19)</code>. Nothing in <code>safe_mf/</code> changed. Older policy checkpoints no longer load (the first layer has one more input).</div>
+
+<h2 id="s-1-changes-in-adapters-mel-simulator-py">1. Changes in <code>adapters/mel_simulator.py</code></h2>
+<table>
+  <tr><th style="width:3%">#</th><th style="width:14%">Change</th><th style="width:16%">Where</th><th style="width:22%">Before</th><th style="width:31%">After</th><th>Why</th></tr>
+  <tr><td>1</td><td>Charging sites per type</td><td><code>__init__</code>, <code>dst_of()</code>, <code>train_step</code>, <code>before_matching</code>, <code>after_step</code>, <code>fleet_pairs</code></td>
+      <td class="old">every type charged or swapped at its nearest rail station; one table <code>to_station</code>, <code>dst_t</code>, <code>cell_dst_km</code>, <code>cell_station_xy</code></td>
+      <td class="new">a type's <code>charge_sites</code> CSV (x, y in EPSG:28355 m), else the rail stations; the tables are keyed by type; the safety band, rule band, countdown, trip check, move check and evaluation pairing use the type's own sites; new <code>dst_of()</code> (km from a vehicle's cell to its type's nearest site)</td>
+      <td>cars and shuttles charge at real public stations (21 / 19); scooters swap at the rail stations</td></tr>
+  <tr><td>2</td><td>Go-charge decided each step</td><td><code>__init__</code> (<code>go_to</code>, <code>go_km</code>, <code>go_left</code>, <code>stepwise</code>, <code>gain_km</code>, <code>charge_w</code>), <code>charge_shift()</code>, <code>train_step</code>, <code>after_step</code></td>
+      <td class="old">a vehicle sent to charge waited a fixed countdown and came back at 80%</td>
+      <td class="new">for a plug-in type with <code>charging: policy</code>: drive towards the nearest site (at most one step), charge for the rest of the step (Δ<sub>k</sub> = P<sub>k</sub>·Δt·R<sub>k</sub>/E<sub>k</sub>: car 91 km, shuttle 4.4 km), up to <code>charge_to</code>; back in service the next step, where the policy decides again. Training: <code>charge_shift()</code> gives each band's exact split (mass kept); evaluation: per vehicle. Scooter swaps and <code>charging: rule</code> keep the countdown</td>
+      <td>the policy chooses how long to charge (partial charges)</td></tr>
+  <tr><td>3</td><td>Charger distance as a policy input</td><td><code>train_step</code> rows, <code>eval_policy</code>, <code>MelFleetPolicy</code></td>
+      <td class="old">state: position, type, battery level</td>
+      <td class="new">+ d<sub>k</sub>(z)/R<sub>k</sub>, the share of a full battery needed to reach the type's nearest site; the first layer takes one more input</td>
+      <td>the same unit as the battery level, the same meaning for every type</td></tr>
+  <tr><td>4</td><td>Policy runs only on rows holding vehicles</td><td><code>train_step</code></td>
+      <td class="old">the policy ran on every (type, band, cell) row</td>
+      <td class="new">only rows with μ &gt; 0; empty rows get "stay, no go-charge, no reposition". Same actions (the rollout runs the policy in eval mode, row by row)</td>
+      <td>memory for the backward pass</td></tr>
+  <tr><td>5</td><td>Policy groups</td><td><code>__init__</code> (<code>band_group</code>, <code>glevel</code>, <code>gedges</code>, <code>groups</code>, <code>group_index</code>), <code>train_step</code>, <code>eval_policy</code></td>
+      <td class="old">one policy row per band and cell (140 × 625 = 87,500 a step)</td>
+      <td class="new"><code>policy_groups</code> (shares of the range, snapped down to the bands): one row per group and cell (25 × 625 = 15,625); every band of a group uses its action; the input level is the group's midpoint as a share of the range. Without the key: one group per band, as before</td>
+      <td>the battery matters most near empty; cut memory from about 84 GB to 28 GB peak and an epoch from 183 s to 41 s</td></tr>
+  <tr><td>6</td><td><code>time_window</code></td><td><code>MelRequestSimulator.load</code> / <code>init_requests</code>, <code>__init__</code>, <code>main()</code></td>
+      <td class="old">always the data's whole day (06:00–20:00, 42 steps)</td>
+      <td class="new"><code>['HH:MM', 'HH:MM']</code> on the 20-min grid: the environment keeps the window's demand and OD steps, the request replay reads the window's steps, the policy's time input stays the clock step; <code>training.horizon</code> must equal the window's steps (checked); a later start takes its start positions from that step's demand</td>
+      <td>test a part of the day (the morning peak) cheaply</td></tr>
+  <tr><td>7</td><td><code>init_battery</code></td><td><code>__init__</code> (<code>init_w</code>), <code>train_step</code> step 0, <code>eval_policy</code> step 0</td>
+      <td class="old">every vehicle starts full</td>
+      <td class="new"><code>[lo, hi]</code>: training spreads each type's fleet over the bands uniformly between lo and hi × range; evaluation draws each vehicle's start uniformly. Without the key: full, as before</td>
+      <td>exercise charging in a short window</td></tr>
+  <tr><td>8</td><td>Device and logging</td><td><code>train_step</code></td>
+      <td class="old">—</td><td class="new">per-type tables and the go-charge weights follow the environment's device; <code>self.last['charging']</code>: the share sent to go-charge each step</td><td>—</td></tr>
+</table>
+
+<h2 id="s-2-changes-in-the-fleet-configs">2. Changes in the fleet configs</h2>
+<table>
+  <tr><th>Key</th><th>Before (2026-12-18)</th><th>After (2026-12-19)</th></tr>
+  <tr><td><code>types</code></td><td class="old">shuttle 290 km, car 470 km, unequal edges, 115 / 100 kW; speeds 30 / 30 / 10</td>
+      <td class="new">the measured scenario (design doc 3a): shuttle 60 km, 11 km/h, 20 bands, 33 kWh at 7.2 kW; car 330 km, 25 km/h, 110 bands, 85 kWh at 70 kW; scooter 30 km, 9 km/h, 10 bands; <code>charge_sites</code> for car and shuttle; evaluation: loaded speeds 11 / 25 / 9</td></tr>
+  <tr><td><code>policy_groups</code></td><td class="old">—</td><td class="new"><code>[0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0]</code></td></tr>
+  <tr><td><code>time_window</code>, <code>init_battery</code></td><td class="old">—</td><td class="new">not in the repository configs (used in scratch test configs only)</td></tr>
+</table>
+
+<h2 id="s-3-new-files">3. New files</h2>
+<ul>
+  <li><code>configs/charging_sites/melbourne_car.csv</code>: the 21 public CCS2 stations the robotaxis use;</li>
+  <li><code>configs/charging_sites/melbourne_shuttle.csv</code>: the 19 of them the shuttles use (a 32 A socket added).</li>
+</ul>
+
+<h2 id="s-4-docs-of-this-day">4. Docs of this day</h2>
+<ul>
+  <li>Design doc Section 4e (charging per type, go-charge each step, the charger-distance input, policy groups), pointers in 3a and 12.1 <span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet).</li>
+  <li><code>av_type_selection.html</code>, <code>charging_sites_map.html</code>, design doc Section 3a <span class="tag cmt">committed</span> in <code>2892545</code>.</li>
+</ul>
+
+<h2 id="s-5-checks-and-test-runs-no-results-commit">5. Checks and test runs (no results committed)</h2>
+<ul>
+  <li>Static checks: the groups come out as agreed (shuttle 9, car 9, scooter 7); every band is in exactly one group; without <code>policy_groups</code> one group per band; mass is conserved for every type over all 42 steps; the kept rows give identical actions with and without the empty rows.</li>
+  <li>Smoke test (2 epochs): 41 s an epoch, 28 GB peak memory, no NaNs.</li>
+  <li>Morning test (06:00–10:00, start 20–100%): at 3,900 vehicles the fleet charged before the peak; at fleet ratio 0.25 the policy sent almost every vehicle to charge, which led to the decisions of <a href="change_log_2026-12-20_objective_battery.html">2026-12-20</a>.</li>
+</ul>
+
+<h2 id="s-6-to-be-replaced">6. To be replaced</h2>
+<p><span class="tag rep">2026-12-20, agreed; being built on 2026-12-21</span> the safety band, trip check, move check and reserve-share barrier that rows 1 and 2 extend per type; see <a href="change_log_2026-12-20_objective_battery.html">change log 2026-12-20</a>.</p>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-20): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>

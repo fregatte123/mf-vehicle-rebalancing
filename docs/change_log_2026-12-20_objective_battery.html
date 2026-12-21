@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-21): status: being built on 2026-12-21; this log committed with the docs. -->
+<!-- Xun Li let Claude modify (2026-12-20): left contents nav (section links, the section in view highlighted, a link to all change logs). -->
+<!-- Xun Li let Claude modify (2026-12-20): commit status box added. -->
+<!-- Xun Li let Claude modify (2026-12-20): new file, change log of the discussion of 2026-12-19/20: why the policy sent
+     every vehicle to charge, and the agreed new objective (service rate and empty share) and battery constraint
+     (stranded vehicles, no per-step checks). Agreed, not built yet. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log: objective and battery constraint</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1060px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  .warn { background: #fff8c5; border-left: 4px solid #bf8700; padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  .f { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 16px; white-space: nowrap; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; }
+  .agreed { background: #d3f0dc; color: #1a6b35; }
+  .done { background: #ddf4ff; color: #0550ae; }
+  .super { background: #eaeef2; color: #59636e; }
+  .open { background: #fff1c2; color: #7d4e00; }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; overflow-x: auto; font-size: 13px; }
+  ol li, ul li { margin: 3px 0; }
+
+  /* Xun Li let Claude modify (2026-12-20): left contents nav */
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; } pre { white-space: pre-wrap; } .f { white-space: normal; }
+</style></head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log</a><a href="#commit">Commit status</a><a href="#s-1-what-prompted-it">1. What prompted it</a><a href="#s-2-investigation-why-every-vehicle-charge">2. Investigation: why every vehicle charged</a><a href="#s-3-changes-decisions">3. Changes (decisions)</a><a href="#s-4-formulas-before-and-after">4. Formulas: before and after</a><a href="#s-5-the-battery-barrier-before-and-after">5. The battery barrier: before and after</a><a href="#s-6-kept-from-before">6. Kept from before</a><a href="#s-7-config-keys">7. Config keys</a><a href="#s-8-test-plan">8. Test plan</a><a href="#s-9-notes-and-risks">9. Notes and risks</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log: objective and battery constraint</h1>
+<div class="muted">Discussion of 19–20 December 2026. Before: <a href="change_log_2026-12-19_charging_sites_groups_window.html">change log 2026-12-19</a>. Related: <a href="heterogeneous_fleet_design.html">design doc</a> (Section 4b objective, Section 4e charging), <a href="av_type_selection.html">AV type selection</a>.</div>
+<div class="note"><b>Status: agreed; being built on 2026-12-21</b>, together with a full-battery rule (see <a href="change_log_2026-12-21_readable_names_commit.html">change log 2026-12-21</a>, Section 5). Until it is committed, the committed code (<code>03a4b82</code>) and configs still have the old objective and battery constraint. Coverage is already off in the scratch config of the morning charging test only.</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-21, after <code>03a4b82</code>):
+<table>
+  <tr><th>Part</th><th>Committed?</th></tr>
+  <tr><td>Code for these decisions</td><td><span class="tag open">being built</span> on 2026-12-21, not committed yet (a partial start on 2026-12-20 was rolled back)</td></tr>
+  <tr><td>Scratch test config (coverage off)</td><td>outside the repository</td></tr>
+  <tr><td>This change log</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+</table></div>
+
+<h2 id="s-1-what-prompted-it">1. What prompted it</h2>
+<p>The morning charging test (06:00–10:00, fleet ratio 0.25 = 750 vehicles, start battery 20–100%, 10 training epochs) gave a policy that sends almost every vehicle to charge or swap at almost every step:</p>
+<ul>
+  <li>mean P(go-charge or swap): shuttle 0.96, car 0.91, scooter 0.97; a car at 98% battery went to charge in 11 of 12 steps;</li>
+  <li>the share of vehicles with a trip fell from 25% at 06:00 to 0% by 09:40; riders served fell to 0 by 08:00 in the training rollout;</li>
+  <li>the coverage barrier was below its limit at 11 of 12 steps and the mean step score was about −4.4.</li>
+</ul>
+<p class="muted">Seen vehicle by vehicle in the trajectory viewer (<code>mel_mfc_eval_fleet/morning_eval_k025_from-k025_morning_trace_k025/trajectory_viewer.html</code>, not in git).</p>
+
+<h2 id="s-2-investigation-why-every-vehicle-charge">2. Investigation: why every vehicle charged</h2>
+<h3>2.1 Gradient test</h3>
+<p>One training epoch on the morning window at fleet ratio 0.25, recording how the day's objective <span class="f">J</span> pushes each row's go-charge output (<span class="f">∂J/∂output &gt; 0</span>: "charge more"), with reward terms switched off one at a time (scratch patches, no repository change):</p>
+<table>
+  <tr><th>Objective</th><th>Shuttle</th><th>Car</th><th>Scooter</th></tr>
+  <tr><td>full</td><td><b>+3.63</b> (charge more)</td><td>−0.41</td><td><b>+2.71</b> (charge more)</td></tr>
+  <tr><td>without the JS term</td><td>+3.65</td><td>−0.45</td><td>+2.80</td></tr>
+  <tr><td><b>without the battery barrier</b></td><td><b>−0.06</b></td><td>−0.41</td><td><b>−0.38</b></td></tr>
+  <tr><td>without both</td><td>−0.05</td><td>−0.45</td><td>−0.29</td></tr>
+</table>
+<h3>2.2 Causes</h3>
+<ol>
+  <li><b>The battery-reserve barrier drives it.</b> <span class="f">log(1 − φ/ε)</span> is never flat: its slope <span class="f">−1/(ε − φ)</span> is about −34 at φ = 2%, about 20 times the pull of serving riders at the 08:20 peak. Switching it off reverses the push for shuttles and scooters.</li>
+  <li><b>Cars charge through the shared go-charge output.</b> The cars' own gradient says charge less (−0.41), but the shuttles' and scooters' push (+6.3 together) moves the shared network.</li>
+  <li><b>Nothing pushed back.</b> The coverage barrier was below 0.75 in 11 of 12 steps from the first epoch, so it was a flat −10 with no gradient; serving riders pulls weakly at the peak; charging has no cost.</li>
+  <li><b>Scooters started at their reserve.</b> Their safety band (distance to the nearest rail station + 5 km, rounded up to 3-km bands) is 20–30% of the range in most cells and up to 50% in the far corners; with a 20% start (6 km), 5.9% of scooters were at the reserve after the first step, over the 5% limit.</li>
+  <li><b>The JS term is not the cause</b> (switching it off hardly changes the push).</li>
+</ol>
+<h3>2.3 Coverage at fleet ratio 0.25</h3>
+<p>Best coverage any placement could reach (every vehicle in service, placed perfectly; computed by linear programming per step):</p>
+<table>
+  <tr><th>Fleet, κ</th><th>06:00</th><th>07:40</th><th>08:00</th><th>08:20</th><th>08:40</th><th>09:00</th><th>09:40</th></tr>
+  <tr><td>0.25 (750), κ = 1</td><td>1.00</td><td>0.88</td><td>0.84</td><td>0.82</td><td><b>0.75</b></td><td>0.86</td><td>1.00</td></tr>
+  <tr><td>0.25 (750), κ = 1/2</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.00</td></tr>
+  <tr><td>1.3 (3,900), κ = 1</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.00</td></tr>
+</table>
+<p>With 750 vehicles the 0.75 target is barely reachable at the peak; the policy reached 0.34–0.6, so coverage gave −10 and no gradient.</p>
+
+<h2 id="s-3-changes-decisions">3. Changes (decisions)</h2>
+<table>
+  <tr><th style="width:4%">#</th><th style="width:16%">Change</th><th style="width:28%">Before</th><th style="width:32%">After</th><th>Status</th></tr>
+  <tr><td>1</td><td>Objective</td><td class="old">per step <span class="f">½(r<sub>t</sub> + λ<sub>S</sub>β<sub>S</sub> + λ<sub>B</sub>β<sub>B</sub>)</span>, <span class="f">r<sub>t</sub> = ½(served<sub>t</sub> − JS<sub>t</sub> + 1)</span></td>
+      <td class="new"><span class="f">J = SR − λ·E + Σ<sub>t</sub> β<sub>B</sub>(φ<sub>t</sub>)</span></td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>2</td><td>Riders served</td><td class="old">served<sub>t</sub>: share of each step's riders, averaged over steps (a rider at 06:00 weighs 12× one at 08:40)</td>
+      <td class="new"><b>SR</b> = riders served / riders who requested, counted over the whole window; riders, not matches (stays right with pooling)</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>3</td><td>Distance</td><td class="old">none (JS spread of available vehicles vs riders)</td>
+      <td class="new"><b>E</b> = 1 − Σ km driving customers from pickup to destination / Σ all km driven (to a pickup, with the customer, repositioning, to a charger or swap hub); a penalty, 0–1, lower is better</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>4</td><td>Weight λ</td><td class="old">—</td><td class="new">λ = 0.5 to start (10 points less empty driving = 5% more riders); test, then adjust (too large dominates, too small does nothing)</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>5</td><td>JS term</td><td class="old">in the reward</td><td class="new">removed; fairness may come back later</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>6</td><td>Coverage barrier</td><td class="old">λ<sub>S</sub> = 1, κ = 1, η = 0.25</td><td class="new">off (<code>coverage.weight: 0</code>) for the charging test</td><td><span class="tag done">done in the scratch test config</span></td></tr>
+  <tr><td>7</td><td>Charging cost</td><td class="old">none</td><td class="new">none yet: driving to a charger already counts in E; test first, adjust later (gap 12.4)</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>8</td><td>What φ counts</td><td class="old">share at or below the safety band (battery &lt; distance to nearest charger + 5 km), averaged over the 3 types; ε = 5%</td>
+      <td class="new">share of the <b>whole fleet</b> stranded (battery reached 0) so far; ε = 1% (about 7–8 of 750 vehicles)</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>9</td><td>Barrier shape</td><td class="old"><span class="f">log(1 − φ/ε)</span>, −10 once φ ≥ ε (no gradient past the limit)</td>
+      <td class="new">with <span class="f">x = 1 − φ/ε</span>: <span class="f">log x</span> for x &gt; 0.1; <span class="f">log 0.1 + (x − 0.1)/0.1</span> for x ≤ 0.1 (a straight line: fewer stranded always scores better, also past the limit)</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>10</td><td>Per-step checks</td><td class="old">trip check (a trip only if the vehicle can still reach a charger afterwards), move check, safety band</td>
+      <td class="new">all removed; the barrier alone teaches the policy to avoid running out</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>11</td><td>Running out</td><td class="old">not possible (mass below 0 km counted in band 0)</td>
+      <td class="new"><b>stranded</b>: a vehicle whose battery reaches 0 stops where it is, out of service for the rest of the window; the battery never goes below 0. Training: a stranded layer per type</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>12</td><td>Rule ablation</td><td class="old"><code>charging: rule</code> sends at max(20% of range, distance + 5 km)</td><td class="new">sends at 20% of range</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>13</td><td>Evaluation</td><td class="old">trips, km, swaps or charges per vehicle</td>
+      <td class="new">adds SR, E, km per rider served, <b>vehicles stranded</b>, <b>riders stranded</b> (vehicle runs out during a pickup or ride)</td><td><span class="tag agreed">agreed</span></td></tr>
+  <tr><td>14</td><td>Start battery</td><td class="old">one range for all types</td><td class="new">20–100% for all types; if early stranding of scooters (start 6 km, 3 km a step) dominates, start them from 30–50% (per-type <code>init_battery</code>)</td><td><span class="tag open">if needed</span></td></tr>
+</table>
+<p><b>Considered and superseded:</b> <span class="tag super">superseded</span> a flat battery barrier <span class="f">log(min(1, (ε − φ)/margin))</span> and starting scooters above their safety band (both fixes for the old safety-band constraint; the safety band is gone); making coverage reachable with κ = 1/2 (coverage is off for now).</p>
+
+<h2 id="s-4-formulas-before-and-after">4. Formulas: before and after</h2>
+<h3>Before</h3>
+<p class="f">J = Σ<sub>t</sub> ½ · ( ½(served<sub>t</sub> − JS<sub>t</sub> + 1) + λ<sub>S</sub>·β<sub>S,t</sub> + λ<sub>B</sub>·β<sub>B,t</sub> )</p>
+<ul>
+  <li><span class="f">served<sub>t</sub> = Σ<sub>z</sub> matched<sub>z</sub>·supply<sub>z</sub> / Σ<sub>z</sub> demand<sub>z</sub></span>; <span class="f">JS<sub>t</sub> = JS(available ‖ demand)</span></li>
+  <li><span class="f">β<sub>S,t</sub> = log(min(1, (g<sub>t</sub> − 0.75)/0.05))</span>, coverage <span class="f">g<sub>t</sub> = Σ<sub>z</sub> min(demand<sub>t+1</sub>(z), near(z)/κ) / Σ<sub>z</sub> demand<sub>t+1</sub>(z)</span></li>
+  <li><span class="f">β<sub>B,t</sub> = log(1 − φ<sub>t</sub>/ε)</span>, φ = share below the safety band, ε = 5%; both barriers −10 when violated</li>
+</ul>
+<h3>After</h3>
+<p class="f">J = SR − λ·E + Σ<sub>t</sub> b(1 − φ<sub>t</sub>/ε)</p>
+<ul>
+  <li><span class="f">SR = Σ<sub>t</sub> riders served<sub>t</sub> / Σ<sub>t</sub> riders<sub>t</sub></span> (added step by step: <span class="f">riders served<sub>t</sub> / Σ riders</span>)</li>
+  <li><span class="f">E = 1 − Σ<sub>t</sub> km<sup>ride</sup><sub>t</sub> / Σ<sub>t</sub> (km<sup>pickup</sup><sub>t</sub> + km<sup>ride</sup><sub>t</sub> + km<sup>repos</sup><sub>t</sub> + km<sup>charge</sup><sub>t</sub>)</span>, added at the last step from the window totals</li>
+  <li><span class="f">b(x) = log x</span> for x &gt; 0.1, <span class="f">log 0.1 + (x − 0.1)/0.1</span> otherwise; <span class="f">φ<sub>t</sub></span> = vehicles stranded so far / fleet; ε = 1%; λ = 0.5</li>
+</ul>
+<p class="muted">Training (mean field): riders served = matched mass × supply; km with a rider = matched mass × the cell's mean trip; to a pickup = matched mass × the matching's mean pickup distance; repositioning = moved mass × move length; to a charger or swap hub = go-charge mass × distance driven toward the site. Evaluation measures every km and rider exactly.</p>
+
+<h2 id="s-5-the-battery-barrier-before-and-after">5. The battery barrier: before and after</h2>
+<table>
+  <tr><th>φ (stranded share)</th><th>0%</th><th>0.5%</th><th>0.9%</th><th>1%</th><th>2%</th><th>5%</th></tr>
+  <tr><td>plain log, −10 past the limit</td><td>0</td><td>−0.69</td><td>−2.30</td><td>−10</td><td>−10</td><td>−10</td></tr>
+  <tr><td><b>sloped (agreed)</b></td><td>0</td><td>−0.69</td><td>−2.30</td><td>−3.3</td><td>−13.3</td><td>−43.3</td></tr>
+</table>
+<p>A flat −10 past the limit gives no signal to strand fewer vehicles, so a policy that starts past the limit stays there (as coverage did). The sloped version keeps the log below the limit and continues as a straight line past it. The plain (not flat) log is kept below the limit because φ now counts only vehicles that actually ran empty: its slope reaches the policy only through vehicles close to 0 km.</p>
+
+<h2 id="s-6-kept-from-before">6. Kept from before</h2>
+<ul>
+  <li>charging sites per type (21 public stations for cars, 19 with a 32 A socket for shuttles, rail stations as scooter swap hubs); go-charge decided each step; the charger distance as a policy input;</li>
+  <li>policy groups (fine near empty, coarse above); <code>time_window</code>; <code>init_battery</code>;</li>
+  <li>fleet ratio 0.25 (750 vehicles) by default.</li>
+</ul>
+
+<h2 id="s-7-config-keys">7. Config keys</h2>
+<pre>objective: {lambda_E: 0.5}
+battery_reserve: {epsilon: 0.01, weight: 1}
+coverage: {weight: 0}</pre>
+
+<h2 id="s-8-test-plan">8. Test plan</h2>
+<ol>
+  <li>Morning test: 06:00–10:00, fleet ratio 0.25, start battery 20–100%, 10–20 epochs, λ = 0.5, ε = 1%.</li>
+  <li>Compare with the last run: SR, E, the share charging, vehicles and riders stranded.</li>
+  <li>Evaluate on test dates; look at single vehicles in the trajectory viewer (with a stranded status added).</li>
+  <li>Then adjust λ (try 0.25 and 1) and decide on a charging cost.</li>
+</ol>
+
+<h2 id="s-9-notes-and-risks">9. Notes and risks</h2>
+<ul>
+  <li><b>Stranded riders.</b> Without the trip check a vehicle can take a rider and run empty during the ride; the barrier punishes it, but early in training it will happen. Evaluation counts stranded riders separately.</li>
+  <li><b>Coarse stranding in training.</b> Band 0 is 0–3 km with its vehicles assumed spread evenly, so part of band 0 "strands" on a trip shorter than 3 km: slightly cautious. Evaluation counts stranding exactly.</li>
+  <li><b>λ sensitivity.</b> Too large and E dominates (vehicles stop moving to avoid empty km); too small and it has no effect.</li>
+  <li><b>Charging for nothing at a site</b> (a vehicle already at a charger) costs neither km nor money; watch for it in the test.</li>
+  <li><b>Ride km in E.</b> The policy may learn to favour cells whose riders take short trips; if that conflicts with fairness later, count ride km in evaluation only.</li>
+</ul>
+
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-20): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>
