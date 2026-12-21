@@ -52,9 +52,23 @@ fleet:                  # fleet evaluation, no pooling; the same fleet as the tr
   # Xun Li let Claude modify (2026-12-18): peak_requests, for --fleet_ratio k (adapters/mel_simulator.py).
   peak_requests: 3000   # busiest step's mean requests in the training data (its meta.json); --fleet_ratio k: k x this vehicles
   types:                # vehicles, speed driving empty / with a rider (km/h), battery range (km, 0 = not tracked)
-    shuttle: {vehicles: 200, speed_empty: 30, speed_loaded: 30, range_km: 0}
-    car:     {vehicles: 2500, speed_empty: 30, speed_loaded: 30, range_km: 0}
-    scooter: {vehicles: 1200, speed_empty: 10, speed_loaded: 25, range_km: 30}
+    # Xun Li let Claude modify (2026-12-19): the measured Melbourne scenario (design doc Section 3a; evidence in
+    # docs/av_type_selection.html): speeds, real-world ranges, 3-km battery bands, one charging power per type, and
+    # the charging sites per type (charge_sites; without it, the rail stations): cars 21 public CCS2 stations,
+    # shuttles 19 of them (a 32 A socket added); scooters swap at the rail stations. With charging: policy a plug-in
+    # type's go-charge is decided each step (Section 4e).
+    shuttle: {vehicles: 200, speed_empty: 11, speed_loaded: 11, range_km: 60, battery_layers: 20, charge: {kwh: 33, kw: 7.2}, charge_sites: configs/charging_sites/melbourne_shuttle.csv}   # Navya
+    car:     {vehicles: 2500, speed_empty: 25, speed_loaded: 25, range_km: 330, battery_layers: 110, charge: {kwh: 85, kw: 70}, charge_sites: configs/charging_sites/melbourne_car.csv}   # I-PACE robotaxi
+    scooter: {vehicles: 1200, speed_empty: 9, speed_loaded: 9, range_km: 30, battery_layers: 10}   # shared e-scooter, swap
   battery: true         # as in training
   battery_layers: 6     # B, layers of 5 km (as in training)
+  # Xun Li let Claude modify (2026-12-19): policy groups, the battery bands that share one policy decision (fine near
+  # empty, coarse above), as shares of each type's range snapped down to its bands (design doc Section 4e)
+  policy_groups: [0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0]
   swap_steps: 1         # tau_s, the swap itself (20 min)
+  # Xun Li let Claude modify (2026-12-18): charging, who sends a vehicle to swap or charge (the charging ablation):
+  charging: policy       #   policy = the policy's go-swap alone, it sees the battery; rule = the simulator sends a
+                         #   vehicle at its reserve and the policy is blind to the battery (as in training)
+  reserve_km: 5          # rule: a vehicle is sent at or below max(charge_at x range, distance to its station + this)
+  charge_at: 0.2
+  charge_to: 0.8         # a plug-in charge stops at 80% (fast charging slows above it)
