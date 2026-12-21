@@ -703,6 +703,7 @@ class MelFleetModel:
         wait[waiting] -= 1
         # Xun Li let Claude modify (2026-12-19): each vehicle's nearest site; where a go-charge vehicle ends the step.
         site_xy, end_xy, charged_this_step = np.zeros((n, 2)), self.xy.copy(), np.zeros(n, bool)
+        charge_km = np.zeros(n)                          # Xun Li let Claude modify (2026-12-21): to a site, for E
         for k in self.tracked:                           # the decision step is the first drive step
             on = self.go & (self.kind == k)
             site_xy[self.kind == k] = self.nearest_site_xy[k][cell[self.kind == k]]
@@ -712,6 +713,7 @@ class MelFleetModel:
                 site_km = np.linalg.norm(site_xy[on] - self.xy[on], axis=1) * self.side_km
                 step_km = self.v0[k] * self.step_h
                 drive_km = np.minimum(site_km, step_km)
+                charge_km[on] = drive_km                 # Xun Li let Claude modify (2026-12-21)
                 end_xy[on] = self.xy[on] + (site_xy[on] - self.xy[on]) * (drive_km / np.maximum(site_km, 1e-9))[:, None]
                 cap_km, km_before = self.charge_to * self.range[k], self.soc[on]
                 gained_km = self.charge_km_per_step[k] * np.clip(1 - site_km / step_km, 0, 1) * (km_before < cap_km)
@@ -720,6 +722,8 @@ class MelFleetModel:
                 continue
             # Xun Li let Claude modify (2026-12-18): the countdown of the band it was sent from.
             wait[on] = self.countdown[k][self.band_when_sent[on], cell[on]]
+            # Xun Li let Claude modify (2026-12-21): km to the site.
+            charge_km[on] = np.linalg.norm(site_xy[on] - self.xy[on], axis=1) * self.side_km
         # Xun Li let Claude modify (2026-12-21): a battery that ran out: stranded where the step leaves it, out of
         # service for the rest of the window.
         ran_out = tracked & (self.soc < 0)
@@ -745,7 +749,9 @@ class MelFleetModel:
                                                   and (self.kind == k).any() else np.nan for k in range(K)]),
                              # Xun Li let Claude modify (2026-12-21): stranded vehicles so far, riders this step
                              stranded=per(np.flatnonzero(wait >= STRANDED_WAIT // 2)),
-                             riders_stranded=per(self.avail, vs.riders_stranded)))
+                             riders_stranded=per(self.avail, vs.riders_stranded),
+                             # Xun Li let Claude modify (2026-12-21): km with a rider and to a site
+                             km_ride=per(self.avail, vs.km_ride), km_charge=per(np.arange(n), charge_km)))
         order = np.r_[self.rep_idx, self.avail[m], self.avail[~m], self.out_idx]   # the order of the new ra_states
         self.kind, self.soc, self.wait, self.busy = self.kind[order], self.soc[order], wait[order], busy[order]
 
@@ -763,6 +769,13 @@ class MelFleetModel:
             print(f'  {name:8s} {L:5.0f} vehicles: {a["trips"][..., i].sum() / runs / L:5.1f} trips, {a["km"][..., i].sum() / runs / L:5.1f} km,'
                   # Xun Li let Claude modify (2026-12-18): every type with a battery
                   f' {a["swaps"][..., i].sum() / runs / L:4.2f} swaps or charges per vehicle per day; at most {a["out"][..., i].max() / L:.1%} out at once')
+        # Xun Li let Claude modify (2026-12-21): SR, E, km per rider served, stranded, all runs.
+        riders, served = sum(map(len, MelRequestSimulator.records)), a['trips'].sum()
+        km_all = a['km'].sum() + a['km_charge'].sum()
+        empty = 1 - a['km_ride'].sum() / max(km_all, 1e-9)
+        print(f'  riders served {served / max(riders, 1):.1%} (SR); km without a rider {empty:.1%} (E); '
+              f'{km_all / max(served, 1):.2f} km per rider served; per run {a["stranded"][:, -1].sum() / runs:.1f} '
+              f'vehicles and {a["riders_stranded"].sum() / runs:.1f} riders stranded')
 
 
 class MelVehicleSimulator(sim.GlobalVehicleSimulator):
@@ -780,7 +793,8 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
         self.kind, self.free_at, self.round = f.avail_kind, f.avail_busy.astype(float), 0
         self.km, self.trips = np.zeros(num_available), np.zeros(num_available, int)
         self.soc0, self.tracked = f.avail_soc.copy(), np.isin(self.kind, f.tracked)   # km left at the step start
-        self.riders_stranded = np.zeros(num_available, int)   # Xun Li let Claude modify (2026-12-21)
+        # Xun Li let Claude modify (2026-12-21): riders stranded and km with a rider, per vehicle.
+        self.riders_stranded, self.km_ride = np.zeros(num_available, int), np.zeros(num_available)
         MelVehicleSimulator.current = self
 
     def km_left(self):
@@ -806,6 +820,7 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
                 self.free_at[j] = STRANDED_WAIT
             else:
                 self.trips[j] += 1
+                self.km_ride[j] += trip_km               # Xun Li let Claude modify (2026-12-21): km with a rider, for E
             self.km[j] += pick_km + trip_km
         self.round = round + 1
 
