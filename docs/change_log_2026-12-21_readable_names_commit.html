@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-21): Section 5: built and tested, with the results. -->
 <!-- Xun Li let Claude modify (2026-12-21): Section 5 (the build in progress), commit status. -->
 <!-- Xun Li let Claude modify (2026-12-21): new file, change log of 2026-12-21: readable names in the uncommitted code,
      the commit 03a4b82, the change logs' status, the morning training and the trajectory viewer. -->
@@ -43,7 +44,7 @@
 <body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-21</a><a href="#commit">Commit status</a><a href="#s-1-readable-names">1. Readable names and short comments</a><a href="#s-2-commit-03a4b82">2. Commit 03a4b82</a><a href="#s-3-change-logs">3. Change logs</a><a href="#s-4-morning-training-and-trajectory-viewer">4. Morning training and trajectory viewer</a><a href="#s-5-building-the-objective-and-the-full-battery-rule">5. Building the objective and full-battery rule</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
 
 <h1>Change log 2026-12-21: readable names, commit, morning training</h1>
-<div class="muted">Changes made on 21 December 2026. Before: <a href="change_log_2026-12-20_objective_battery.html">change log 2026-12-20</a> (agreed; being built today, Section 5). The code of <a href="change_log_2026-12-18_battery_charging_every_type.html">2026-12-18</a> and <a href="change_log_2026-12-19_charging_sites_groups_window.html">2026-12-19</a> was reviewed, renamed and committed today.</div>
+<div class="muted">Changes made on 21 December 2026. Before: <a href="change_log_2026-12-20_objective_battery.html">change log 2026-12-20</a> (agreed; built today, Section 5). The code of <a href="change_log_2026-12-18_battery_charging_every_type.html">2026-12-18</a> and <a href="change_log_2026-12-19_charging_sites_groups_window.html">2026-12-19</a> was reviewed, renamed and committed today.</div>
 
 <div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-21):
 <table>
@@ -52,7 +53,7 @@
   <tr><td>Configs: the three fleet configs and <code>configs/charging_sites/*.csv</code></td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
   <tr><td>Design doc Section 4e (from 2026-12-19)</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
   <tr><td>Change logs (this one, the list page, every earlier log)</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
-  <tr><td>Code of Section 5 (the 2026-12-20 objective and the full-battery rule)</td><td><span class="tag unc">not committed</span> (being built)</td></tr>
+  <tr><td>Code and configs of Section 5 (the 2026-12-20 objective and the full-battery rule)</td><td><span class="tag unc">not committed</span> (built and tested)</td></tr>
   <tr><td>Training and evaluation results, trajectory viewer</td><td>kept local (git-ignored results folders)</td></tr>
 </table></div>
 
@@ -104,20 +105,35 @@
 <p>Riders served per step: 192, 106, 112, 72, 45, 27, 22, 21, 10, 6, 6, 0, against 255 … 3,145 requests at the 08:20–09:00 peak. The fix is the objective and battery design agreed on <a href="change_log_2026-12-20_objective_battery.html">2026-12-20</a> (not built).</p>
 <p><b>Trajectory viewer:</b> pick a vehicle and a step to see its path up to that step (trips, repositioning, go-charge, swap), its battery, the policy's go-charge and reposition outputs, and the requests per cell. The trace recorder wraps the fleet hooks only (the evaluation itself is unchanged); it was checked to follow every vehicle from one step to the next (battery and position at the end of a step = at the start of the next, for all 750 vehicles). The recorder and the page builder are scratch scripts, not committed.</p>
 <h2 id="s-5-building-the-objective-and-the-full-battery-rule">5. Building the 2026-12-20 objective and the full-battery rule</h2>
-<p><span class="tag unc">in progress, not committed</span> The trajectory viewer showed why the morning policy serves so few riders: almost every vehicle drives to its nearest charging site or swap hub in the first step or two and stays there until 10:00.</p>
+<p><span class="tag unc">built, not committed</span> The trajectory viewer showed why the morning policy serves so few riders: almost every vehicle drives to its nearest charging site or swap hub in the first step or two and stays there until 10:00.</p>
 <table>
   <tr><th>Type</th><th>Never moves again after its first stop</th><th>Go-charge or swap decisions taken with the battery already full</th></tr>
   <tr><td>shuttle</td><td>92%</td><td>66%</td></tr>
   <tr><td>car</td><td>92%</td><td>86%</td></tr>
   <tr><td>scooter</td><td>100%</td><td>83%</td></tr>
 </table>
-<p>Two causes: the reserve barrier rewards every drop in the share at the reserve band, so go-charge always pays (the 2026-12-20 finding); and a full vehicle may still go to charge, gains nothing, and is out of service for the step. Being built in <code>adapters/mel_simulator.py</code>, switched on by <code>fleet.objective: {lambda_E: 0.5}</code> (configs without it keep the old score):</p>
+<p>Two causes: the reserve barrier rewards every drop in the share at the reserve band, so go-charge always pays (the 2026-12-20 finding); and a full vehicle may still go to charge, gains nothing, and is out of service for the step. Built in <code>adapters/mel_simulator.py</code>, switched on by <code>fleet.objective: {lambda_E: 0.5}</code> (configs without it keep the old score):</p>
 <ul>
   <li>the 2026-12-20 objective J = SR − λ·E + Σ<sub>t</sub> b(1 − φ<sub>t</sub>/ε): riders served over the window, the share of empty km, a sloped barrier on the share stranded (ε = 1%);</li>
   <li>stranded vehicles (battery ran out: stops where it is, out of service for the rest of the window), in training and evaluation; no safety band, trip check or move check; <code>charging: rule</code> sends at 20% of the range;</li>
   <li>the full-battery rule: no go-charge at or above <code>charge_to</code> (plug-in types) or in the top band (swaps);</li>
   <li>evaluation reports SR, E, km per rider served, vehicles stranded and riders stranded.</li>
 </ul>
+<h3>Built and tested (not committed)</h3>
+<p>In <code>adapters/mel_simulator.py</code> and the three fleet configs (<code>objective: {lambda_E: 0.5}</code>, <code>battery_reserve: {epsilon: 0.01}</code>, coverage off). Checks: configs without <code>objective</code> build exactly the same model as before; every band split sums to 1 and the stranded share is exact; the barrier gives the values of the 2026-12-20 table (0, −0.69, −2.30, −3.30, −13.3, −43.3 at 0, 0.5, 0.9, 1, 2, 5% stranded).</p>
+<p>Morning test retrained (the same settings as Section 4, 10 epochs, about 19 s an epoch) and evaluated on the test dates with the trace:</p>
+<table>
+  <tr><th></th><th>Old score (Section 4)</th><th>2026-12-20 objective + full-battery rule</th></tr>
+  <tr><td>Riders served (SR)</td><td>3.2% (619 matched)</td><td><b>37.2%</b> (7,302 matched)</td></tr>
+  <tr><td>Trips per vehicle (shuttle, car, scooter)</td><td>0.3, 1.2, 0.1</td><td>5.2, 11.4, 7.0</td></tr>
+  <tr><td>Vehicles parked at a site for good</td><td>92%, 92%, 100%</td><td>8%, 0%, 1%</td></tr>
+  <tr><td>Go-charge or swap at a full battery</td><td>6,089 decisions</td><td>0 (the rule)</td></tr>
+  <tr><td>Share of cars sent to charge per step</td><td>0.72 → 1.00</td><td>0.77 at 06:00, then 0.16–0.37</td></tr>
+  <tr><td>Empty km (E); km per rider served</td><td>—</td><td>22.3%; 2.88 km</td></tr>
+  <tr><td>Stranded at 10:00</td><td>none (could not happen)</td><td>5 scooters (0.7% of the fleet, under ε = 1%), 5 riders</td></tr>
+</table>
+<p>Riders matched per step: 158, 190, 450, 570, 657, 729, 990, 984, 1006, 724, 447, 397, against 255 … 3,145 requests at the 08:20–09:00 peak. Shuttles still charge often (7.1 times per vehicle in 4 hours; 39–87% of them sent per step): 7.2 kW gives only 4.4 km a step. Next: try λ = 0.25 and 1, and decide on a charging cost (gap 12.4).</p>
+<p>Results (git-ignored): <code>mel_mfc_training/morning_service_objective_k025</code>, <code>mel_mfc_eval_fleet/morning_eval_objective_trace_objective_k025</code> with <a href="http://xuns-macbook-pro.tail559b4c.ts.net:8089/morning_eval_objective_trace_objective_k025/trajectory_viewer.html">its trajectory viewer</a> (a "stranded" status added).</p>
 <p>The viewer page: the map now loads through the tailnet link (port 8089, serving <code>mel_mfc_eval_fleet</code>); OpenStreetMap blocks tiles for a page opened as a local file, and CARTO asks for an API key.</p>
 </main></div>
 <script>
