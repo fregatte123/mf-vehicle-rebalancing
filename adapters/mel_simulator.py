@@ -155,7 +155,8 @@ class MelFleetModel:
       moves: repositioned mass spreads from the moved points, matched mass follows the OD matrix, idle mass gets the
       noise; a battery band drops by the km driven (bands_after_drive); swaps and charges count down; go-charge is
       decided each step (bands_after_charge_step);
-      reward: 1/2 (riders served / riders + 1 + lambda_S beta_S + lambda_B beta_B) (JS removed on 2026-12-21),
+      reward: SR + lambda_S beta_S + lambda_B beta_B, SR = riders served / riders over the window, added step by step
+      (Xun Li let Claude modify (2026-12-21); was 1/2 (riders served / riders of the step + 1 + barriers));
       with the seat-coverage barrier beta_S (one seat per vehicle without pooling) and the battery-reserve barrier
       beta_B. As in the paper, the matching result is held fixed in the gradient."""
 
@@ -399,6 +400,8 @@ class MelFleetModel:
             self.mu = [env.mu.clone() if b is None else env.mu * float(self.init_band_share[k][b])
                        for k, b in self.layers]
             self.swap = {k: [torch.zeros_like(env.mu) for _ in range(max(1, self.countdown[k].max()))] for k in self.tracked}
+            # Xun Li let Claude modify (2026-12-21): the window's riders, for SR.
+            self.window_riders = float(env.demand_matrix.sum()) * self.demand_scale
         # Xun Li let Claude modify (2026-12-18): x demand_scale, requests / this fleet's L (--fleet_ratio).
         demand = env.demand_matrix[step] * self.demand_scale             # (1, cells): requests / L
         od = env.origin_destination_matrix[step]
@@ -520,8 +523,7 @@ class MelFleetModel:
         env.mu = sum(self.share[k] * m for (k, b), m in zip(self.layers, self.mu)) + \
             sum(self.share[k] * s for k in self.tracked for s in self.swap[k])
         # reward: riders served / riders and the two barriers (Xun Li let Claude modify (2026-12-21): JS removed)
-        served = (matched * supply).sum() / demand.sum()
-        reward = 0.5 * (served + 1)
+        served = (matched * supply).sum() / self.window_riders   # Xun Li let Claude modify (2026-12-21): part of SR
         nxt_demand = env.demand_matrix[min(step + 1, T - 1)] * self.demand_scale  # Xun Li let Claude modify (2026-12-18)
         in_service = torch.zeros(1, n, device=dev)       # next step's vehicles in service, scooters at the reserve left out
         phi = torch.zeros((), device=dev)
@@ -536,7 +538,8 @@ class MelFleetModel:
         barriers = self.lam_S * beta_s
         if self.tracked:
             barriers = barriers + self.lam_B * self.barrier(1 - phi / self.eps, flat=False)
-        lifted = 0.5 * (reward + barriers)
+        # Xun Li let Claude modify (2026-12-21): SR + barriers; was 1/2 (1/2 (served + 1) + barriers).
+        lifted = served + barriers
         self.last = {name: float(v) for name, v in dict(served=served, coverage=coverage, phi=phi, beta_s=beta_s,
                                                        barriers=barriers, reward=lifted,
                                                        available=available.sum(),
