@@ -148,8 +148,8 @@ class MelFleetModel:
     the share w steps before the end of its swap (at a station). One step:
       the policy gives every layer's representative points a move a, a go-swap probability and a reposition
       probability; a move is a fraction of the type's maximum distance (r_k * a / max(1, |a|)); who goes to charge:
-      the rule (charging: rule, at or below rule_band) or the policy's go-swap (charging: policy); a band is matched
-      or moved only if it can still reach a site afterwards (trip and move checks);
+      the rule (charging: rule, at or below rule_band) or the policy's go-swap (charging: policy) (no trip or move
+      check any more, Xun Li let Claude modify (2026-12-21));
       matching: the paper's optimal transport of all types' available vehicles (times trips_per_step) to the demand;
       each cell's matched share applies to every type in the cell;
       moves: repositioned mass spreads from the moved points, matched mass follows the OD matrix, idle mass gets the
@@ -197,7 +197,7 @@ class MelFleetModel:
         self.lam_E = cfg.get('objective', {}).get('lambda_E', 0.5)   # Xun Li let Claude modify (2026-12-21): E's weight
         G, self.side_km, self.step_h = R.grid, R.side / 1000, R.step_min / 60
         self.G, n = G, G * G
-        self.pickup_km = self.side_km / G   # Xun Li let Claude modify (2026-12-18): training trip check
+        self.pickup_km = self.side_km / G   # Xun Li let Claude modify (2026-12-18, 2026-12-21): training pickup, for E
         self.reach = self.v0 * self.step_h / self.side_km                # r_k: maximum move in one step, share of the side
         self.tracked = [k for k in range(len(self.names)) if self.battery and self.range[k] > 0]
         # Xun Li let Claude modify (2026-12-18): band edges per type (battery_edges_km, else equal bands).
@@ -240,15 +240,14 @@ class MelFleetModel:
             self.one_step_to_site[k][np.arange(n), to_cell(one_step_xy)] = 1.0
             self.one_step_km[k], self.charge_share_of_step[k] = (np.minimum(nearest_km, step_km),   # 0: not arrived
                                                                  np.clip(1 - nearest_km / step_km, 0, 1))
-        # Xun Li let Claude modify (2026-12-18): per type and cell: b_min (reserve band: can only just reach a site),
-        # rule_band (charging: rule sends at or below it), band_level (policy input), countdown (drive + charge or swap
-        # steps - 1) and back_band (the band after a charge or swap).
-        self.b_min, self.rule_band, self.band_level, self.countdown, self.back_band = {}, {}, {}, {}, {}
+        # Xun Li let Claude modify (2026-12-18): per type and cell: rule_band (charging: rule sends at or below it),
+        # band_level (policy input), countdown (drive + charge or swap steps - 1) and back_band (the band after a charge
+        # or swap). (Xun Li let Claude modify (2026-12-21): b_min, the safety band, removed.)
+        self.rule_band, self.band_level, self.countdown, self.back_band = {}, {}, {}, {}
         for k in self.tracked:
             edges, range_km, num_bands = self.band_edges_km[k], self.range[k], self.num_bands[k]
             nearest_km = self.nearest_site_km[k]                # Xun Li let Claude modify (2026-12-19): per type
             band_low_km, band_mid_km = edges[:-1], (edges[:-1] + edges[1:]) / 2
-            self.b_min[k] = np.searchsorted(band_low_km, nearest_km + self.reserve_km - 1e-9) - 1
             self.rule_band[k] = np.searchsorted(band_low_km, np.maximum(self.charge_at * range_km,
                                                                         nearest_km + self.reserve_km) - 1e-9) - 1
             self.band_level[k] = (band_mid_km - band_mid_km[0]) / (band_mid_km[-1] - band_mid_km[0])
@@ -451,11 +450,7 @@ class MelFleetModel:
         actions = actions.index_put((has_vehicles.nonzero().squeeze(1),), live_actions)
         index = {lb: i for i, lb in enumerate(self.layers)}
         parts, available = [], torch.zeros(1, n, device=dev)
-        # Xun Li let Claude modify (2026-12-18, 2026-12-19): trip check: km a trip needs = pickup + mean trip +
-        # drop-off to the nearest site.
-        mean_trip_km_t = (od * self.cell_km).sum(1)
-        trip_need_km = {k: self.pickup_km + mean_trip_km_t + od @ self.nearest_site_km_t[k] for k in self.tracked}
-        held = {}                                        # per band: available mass that fails the trip check
+        mean_trip_km_t = (od * self.cell_km).sum(1)      # Xun Li let Claude modify (2026-12-21): the trip check removed
         for i, (k, b) in enumerate(self.layers):
             group = self.group_index[(k, b)]             # Xun Li let Claude modify (2026-12-19): the band's group
             a = actions[group * n:(group + 1) * n]
@@ -465,21 +460,12 @@ class MelFleetModel:
             if b is None:
                 p_swap = torch.zeros_like(p_rep)
             else:
-                # Xun Li let Claude modify (2026-12-18, 2026-12-19): move check, with the band's lower edge.
-                band_low_km = self.band_edges_km[k][b]
-                cell_x = torch.clamp((nxt[:, 0] * self.G).long(), 0, self.G - 1)
-                cell_y = torch.clamp((nxt[:, 1] * self.G).long(), 0, self.G - 1)
-                move_and_back_km = ((nxt - self.points).norm(dim=1) * self.side_km
-                                    + self.nearest_site_km_t[k][cell_x * self.G + cell_y])
-                p_rep = p_rep * (band_low_km >= move_and_back_km).float().reshape(1, -1)   # still reaches a site
+                # Xun Li let Claude modify (2026-12-21): the move check removed.
                 # Xun Li let Claude modify (2026-12-18): go-swap from the policy or, with charging: rule, the rule.
                 rule_sends = torch.tensor(b <= self.rule_band[k], device=dev).reshape(1, -1)
                 p_swap = ((a[:, 2] + 1) / 2).reshape(1, -1) if self.policy_charges else rule_sends.float()
             mu = self.mu[i]
             m_rep, m_av, m_swap = (1 - p_swap) * p_rep * mu, (1 - p_swap) * (1 - p_rep) * mu, p_swap * mu
-            if b is not None:                            # Xun Li let Claude modify (2026-12-18): trip check
-                held[(k, b)] = (1 - (band_low_km >= trip_need_km[k]).float().reshape(1, -1)) * m_av
-                m_av = m_av - held[(k, b)]
             available = available + self.share[k] * m_av
             parts.append((k, b, nxt, m_rep, m_av, m_swap))
         # matching: the paper's optimal transport, all types' available vehicles (trips per step each) to the demand
@@ -499,8 +485,7 @@ class MelFleetModel:
                 to_site_km = (torch.as_tensor(self.one_step_km[k], dtype=torch.float32, device=dev)
                               if k in self.charge_each_step else self.nearest_site_km_t[k])
                 self.km_driven['charge'] = self.km_driven['charge'] + w * (m_swap * to_site_km).sum()
-            # Xun Li let Claude modify (2026-12-18): + held, the mass that failed the trip check, waits.
-            m_mat, m_idle = matched * m_av, (1 - matched) * m_av + held.get((k, b), 0)
+            m_mat, m_idle = matched * m_av, (1 - matched) * m_av   # Xun Li let Claude modify (2026-12-21): no held
             if b is None:
                 # Xun Li let Claude modify (2026-12-18): self.spread (same math, faster) instead of env._step_probabilistic.
                 r_, t_, s_ = self.spread(env, nxt, m_rep), m_mat @ od, self.spread(env, self.points, m_idle)
@@ -562,10 +547,8 @@ class MelFleetModel:
         # reward: riders served / riders and the two barriers (Xun Li let Claude modify (2026-12-21): JS removed)
         served = (matched * supply).sum() / self.window_riders   # Xun Li let Claude modify (2026-12-21): part of SR
         nxt_demand = env.demand_matrix[min(step + 1, T - 1)] * self.demand_scale  # Xun Li let Claude modify (2026-12-18)
-        in_service = torch.zeros(1, n, device=dev)       # next step's vehicles in service, scooters at the reserve left out
-        for (k, b), m in zip(self.layers, self.mu):
-            ok = torch.ones(1, n, device=dev) if b is None else torch.tensor(b > self.b_min[k], dtype=torch.float32, device=dev).reshape(1, -1)
-            in_service = in_service + self.share[k] * ok * m
+        # Xun Li let Claude modify (2026-12-21): next step's vehicles in service, all bands (the safety band removed).
+        in_service = sum(self.share[k] * m for (k, b), m in zip(self.layers, self.mu))
         # Xun Li let Claude modify (2026-12-21): phi = share of the whole fleet stranded (was: at the reserve band).
         phi = torch.zeros((), device=dev) + sum(self.share[k] * s.sum() for k, s in self.stranded.items())
         near = torch.nn.functional.conv2d(in_service.reshape(1, 1, self.G, self.G), self.kernel, padding=1).reshape(1, -1)
@@ -593,9 +576,8 @@ class MelFleetModel:
             return lifted
         mu_rep = sum(self.share[k] * m_rep for k, b, _, m_rep, _, _ in parts)
         mu_mat = sum(self.share[k] * matched * m_av for k, b, _, _, m_av, _ in parts)
-        # Xun Li let Claude modify (2026-12-18): + held.
-        mu_idle = sum(self.share[k] * ((1 - matched) * m_av + held.get((k, b), 0))
-                      for k, b, _, _, m_av, _ in parts)
+        # Xun Li let Claude modify (2026-12-21): no held mass (the trip check removed).
+        mu_idle = sum(self.share[k] * (1 - matched) * m_av for k, b, _, _, m_av, _ in parts)
         return None, None, None, mu_rep, mu_mat, mu_idle, rep_next, mat_next, idle_next, matched, lifted
 
     # Xun Li let Claude modify (2026-12-16): the fleet evaluation, called by hooks A, B and C in the evaluation part of
@@ -675,8 +657,8 @@ class MelFleetModel:
 
     def before_matching(self, env, step, ra_states, mask_controlled, rep_next):
         """Hook B: a vehicle sent by the rule (charging: rule) or its go-swap draw (charging: policy) goes to charge or
-        swap; vehicles charging or on a trip are not repositioned; a move after which a vehicle cannot reach a site is
-        cancelled (move check); only the vehicles in service go on through the paper's step."""
+        swap; vehicles charging or on a trip are not repositioned; only the vehicles in service go on through the
+        paper's step (the move check removed, Xun Li let Claude modify (2026-12-21))."""
         xy = ra_states.cpu().numpy().astype(float)
         cell, layer = self.cell_of(xy), self.layer_of()
         rule_band = np.full(len(xy), -1)                 # Xun Li let Claude modify (2026-12-18)
@@ -691,9 +673,7 @@ class MelFleetModel:
         mc = mask_controlled.cpu().numpy() & ~out & (self.busy == 0)
         rep = rep_next.cpu().numpy().astype(float)
         self.rep_km = np.linalg.norm(rep - xy, axis=1) * self.side_km
-        # Xun Li let Claude modify (2026-12-18, 2026-12-19): move check: still reaches a site after the move.
-        tracked = np.isin(self.kind, self.tracked)
-        mc &= ~tracked | (self.soc >= self.rep_km + self.nearest_site_km_of(self.cell_of(rep)))
+        # Xun Li let Claude modify (2026-12-21): the move check removed.
         keep = ~out
         self.xy, self.out_idx = xy, np.flatnonzero(out)
         self.rep_idx, self.avail = np.flatnonzero(keep & mc), np.flatnonzero(keep & ~mc)
@@ -778,8 +758,8 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
     """GlobalVehicleSimulator whose vehicles have a type and are busy for their trip time (fleet evaluation). Replaces
     ra_init_vehicles (adds each vehicle's type and the round it is free from), get_available_vehicles (free = its trip
     has ended) and update_available_vehicles (a matched vehicle moves to its rider's drop-off and is busy for
-    pickup / empty speed + trip / loaded speed, then free again, also within the step). With a battery, a vehicle takes
-    a trip only if it can still reach a site afterwards (fleet_pairs)."""
+    pickup / empty speed + trip / loaded speed, then free again, also within the step). (No trip check any more,
+    Xun Li let Claude modify (2026-12-21).)"""
 
     current = None
 
@@ -794,7 +774,7 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
     def km_left(self):
         return self.soc0 - self.km
 
-    # Xun Li let Claude modify (2026-12-18): no reserve check here; fleet_pairs' trip check keeps a site reachable.
+    # Xun Li let Claude modify (2026-12-18): no reserve check here.
     def get_available_vehicles(self):
         free = self.free_at <= self.round
         return self.vehicles[free]
@@ -830,24 +810,7 @@ class MelMatchingProcess(sim.GlobalMatchingProcess):
         return req_ids, veh_ids, pickup
 
 
-def fleet_pairs(requests, vehicles):
-    """The pairs the fleet allows (hook in GlobalMatchingProcess.matching): a vehicle with a battery takes a request
-    only if it can drive the pickup and the trip and then still reach its nearest site from the drop-off."""
-    vs, f, R = MelVehicleSimulator.current, MelFleetModel.current, MelRequestSimulator
-    vid = vehicles[:, 0].astype(int)
-    ok = np.ones((len(requests), len(vehicles)), bool)
-    scooter = vs.tracked[vid]
-    if len(requests) == 0 or not scooter.any():
-        return ok
-    dest = R.dest[requests[:, 0].astype(int)]
-    trip_km = np.hypot(*(dest - requests[:, -2:]).T) * f.side_km
-    # Xun Li let Claude modify (2026-12-19): per type, (requests, types).
-    dropoff_to_nearest_site_km = np.stack([f.nearest_site_km[k][f.cell_of(dest)] if k in f.tracked else np.zeros(len(dest))
-                                           for k in range(len(f.names))], 1)
-    pickup_km = cdist(requests[:, -2:], vehicles[scooter][:, -2:]) * f.side_km
-    ok[:, scooter] = (pickup_km + trip_km[:, None] + dropoff_to_nearest_site_km[:, vs.kind[vid[scooter]]]
-                      <= vs.km_left()[vid[scooter]][None, :])
-    return ok
+# Xun Li let Claude modify (2026-12-21): fleet_pairs, the trip check in the evaluation matching, removed.
 
 
 # Xun Li let Claude modify (2026-12-18): the training matching solved by SciPy HiGHS instead of networkx.
@@ -1032,7 +995,7 @@ def main():
     ap.add_argument('--checkpoint', default=None, help="the trained policy an evaluation uses instead of the config's")
     # Xun Li let Claude modify (2026-12-18): --charging, who sends vehicles to swap or charge (the charging ablation).
     ap.add_argument('--battery', choices=['on', 'off'], default=None,   # Xun Li let Claude modify (2026-12-18)
-                    help='fleet configs: off = no battery for any type (no charging, no trip or move checks)')
+                    help='fleet configs: off = no battery for any type (no charging)')
     ap.add_argument('--charging', choices=['rule', 'policy'], default=None,
                     help='fleet configs: rule = the reserve rule only, the policy sees no battery; policy = the policy too')
     # Xun Li let Claude modify (2026-12-18): --write_config, only write the generated config.
@@ -1092,7 +1055,6 @@ def main():
         if evaluating:
             sim.GlobalVehicleSimulator = MelVehicleSimulator
             envmod.GlobalMatchingProcess = MelMatchingProcess
-            sim.PAIR_FILTER = fleet_pairs                # a scooter is not matched to a trip beyond its battery
     # Xun Li let Claude modify (2026-12-18): config_path (the --fleet_ratio / --checkpoint config) instead of args.config;
     # the run's results folder keeps the config it used and the command (before the run when its name is known).
     started = time.time()
