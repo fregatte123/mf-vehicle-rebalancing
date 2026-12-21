@@ -158,8 +158,9 @@ class MelFleetModel:
       reward: SR - lambda_E E + lambda_S beta_S + lambda_B beta_B, SR = riders served / riders over the window, added
       step by step, E = 1 - km with a rider / all km over the window, subtracted at its last step
       (Xun Li let Claude modify (2026-12-21); was 1/2 (riders served / riders of the step + 1 + barriers));
-      with the seat-coverage barrier beta_S (one seat per vehicle without pooling) and the battery-reserve barrier
-      beta_B. As in the paper, the matching result is held fixed in the gradient."""
+      with the seat-coverage barrier beta_S (one seat per vehicle without pooling) and the battery barrier beta_B on
+      phi, the share of the fleet stranded (Xun Li let Claude modify (2026-12-21); was: at the reserve band). As in
+      the paper, the matching result is held fixed in the gradient."""
 
     current = None
 
@@ -406,6 +407,8 @@ class MelFleetModel:
             self.window_riders = float(env.demand_matrix.sum()) * self.demand_scale
             # Xun Li let Claude modify (2026-12-21): the window's km by kind, for E.
             self.km_driven = dict(ride=0.0, pickup=0.0, reposition=0.0, charge=0.0)
+            # Xun Li let Claude modify (2026-12-21): stranded mass per type (battery ran out), for phi.
+            self.stranded = {k: torch.zeros_like(env.mu) for k in self.tracked}
         # Xun Li let Claude modify (2026-12-18): x demand_scale, requests / this fleet's L (--fleet_ratio).
         demand = env.demand_matrix[step] * self.demand_scale             # (1, cells): requests / L
         od = env.origin_destination_matrix[step]
@@ -537,12 +540,11 @@ class MelFleetModel:
         served = (matched * supply).sum() / self.window_riders   # Xun Li let Claude modify (2026-12-21): part of SR
         nxt_demand = env.demand_matrix[min(step + 1, T - 1)] * self.demand_scale  # Xun Li let Claude modify (2026-12-18)
         in_service = torch.zeros(1, n, device=dev)       # next step's vehicles in service, scooters at the reserve left out
-        phi = torch.zeros((), device=dev)
         for (k, b), m in zip(self.layers, self.mu):
             ok = torch.ones(1, n, device=dev) if b is None else torch.tensor(b > self.b_min[k], dtype=torch.float32, device=dev).reshape(1, -1)
             in_service = in_service + self.share[k] * ok * m
-            if b is not None:
-                phi = phi + ((1 - ok) * m).sum() / len(self.tracked)
+        # Xun Li let Claude modify (2026-12-21): phi = share of the whole fleet stranded (was: at the reserve band).
+        phi = torch.zeros((), device=dev) + sum(self.share[k] * s.sum() for k, s in self.stranded.items())
         near = torch.nn.functional.conv2d(in_service.reshape(1, 1, self.G, self.G), self.kernel, padding=1).reshape(1, -1)
         coverage = torch.minimum(nxt_demand, near / self.kappa).sum() / nxt_demand.sum()   # g_t
         beta_s = self.barrier((coverage - (1 - self.eta)) / self.margin, flat=True)
