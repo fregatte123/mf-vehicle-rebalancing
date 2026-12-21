@@ -82,5 +82,6 @@ fleet:                  # fleet training, no pooling (one rider per trip); the m
   charge_at: 0.2
   charge_to: 0.8         # a plug-in charge stops at 80% (fast charging slows above it)
   trips_per_step: 2     # n_k, trips a vehicle can make in one 20-min step
-  coverage: {kappa: 1, eta: 0.25, margin: 0.05, weight: 1}   # seat coverage g_t >= 1 - eta, barrier flat past the margin
+  # Xun Li let Claude modify (2026-12-21): coverage off for the charging test (decided 2026-12-20); was weight: 1.
+  coverage: {kappa: 1, eta: 0.25, margin: 0.05, weight: 0}   # seat coverage g_t >= 1 - eta, barrier flat past the margin
   battery_reserve: {epsilon: 0.05, weight: 1}                # share of vehicles at their reserve <= epsilon (per type, averaged)
