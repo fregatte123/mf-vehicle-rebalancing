@@ -370,9 +370,13 @@ class MelFleetModel:
 
     @staticmethod
     def barrier(x, flat):
-        """log(x) (flat: log(min(1, x))), and -10 where x <= 0, as the paper's code does for a violated constraint."""
+        """flat (coverage): log(min(1, x)), and -10 where x <= 0, as the paper's code does for a violated constraint.
+        Not flat (the battery; Xun Li let Claude modify (2026-12-21), was log(x) and -10): log x above 0.1, then the
+        straight line log 0.1 + (x - 0.1) / 0.1, so fewer stranded always scores better, also past the limit."""
+        if not flat:
+            return torch.where(x > 0.1, torch.log(torch.clamp(x, min=0.1)), np.log(0.1) + (x - 0.1) / 0.1)
         x_safe = torch.clamp(x, min=1e-12)
-        value = torch.log(torch.clamp(x_safe, max=1.0)) if flat else torch.log(x_safe)
+        value = torch.log(torch.clamp(x_safe, max=1.0))
         return torch.where(x > 0, value, torch.full_like(value, -10.0))
 
     # Xun Li let Claude modify (2026-12-18): new method, what the policy sees of mu (charging: rule hides the battery).
