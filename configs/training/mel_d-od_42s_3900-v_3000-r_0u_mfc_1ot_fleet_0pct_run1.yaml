@@ -78,7 +78,7 @@ fleet:                  # fleet training, no pooling (one rider per trip); the m
   # Xun Li let Claude modify (2026-12-18): charging, who sends a vehicle to swap or charge (the charging ablation):
   charging: policy       #   policy = the policy's go-swap alone, it sees the battery; rule = the simulator sends a
                          #   vehicle at its reserve and the policy is blind to the battery (--charging)
-  reserve_km: 5          # rule: a vehicle is sent at or below max(charge_at x range, distance to its station + this)
+  # Xun Li let Claude modify (2026-12-21): reserve_km removed; charging: rule sends at charge_at x range (2026-12-20).
   charge_at: 0.2
   charge_to: 0.8         # a plug-in charge stops at 80% (fast charging slows above it)
   trips_per_step: 2     # n_k, trips a vehicle can make in one 20-min step

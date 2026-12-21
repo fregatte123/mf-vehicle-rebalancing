@@ -186,7 +186,7 @@ class MelFleetModel:
         charge_specs = [x.get('charge') or {} for x in t]
         self.full_charge_hours = np.array([spec.get('kwh', 0) / spec.get('kw', 1) for spec in charge_specs], float)   # 0 = swap
         self.charge_at, self.charge_to = cfg.get('charge_at', 0.2), cfg.get('charge_to', 0.8)
-        self.reserve_km, self.charging = cfg.get('reserve_km', 5.0), cfg.get('charging', 'policy')
+        self.charging = cfg.get('charging', 'policy')   # Xun Li let Claude modify (2026-12-21): no reserve_km
         if self.charging not in ('rule', 'policy'):
             raise SystemExit(f"fleet.charging is {self.charging!r}: use rule or policy")
         self.policy_charges = self.charging == 'policy'
@@ -251,8 +251,9 @@ class MelFleetModel:
             edges, range_km, num_bands = self.band_edges_km[k], self.range[k], self.num_bands[k]
             nearest_km = self.nearest_site_km[k]                # Xun Li let Claude modify (2026-12-19): per type
             band_low_km, band_mid_km = edges[:-1], (edges[:-1] + edges[1:]) / 2
-            self.rule_band[k] = np.searchsorted(band_low_km, np.maximum(self.charge_at * range_km,
-                                                                        nearest_km + self.reserve_km) - 1e-9) - 1
+            # Xun Li let Claude modify (2026-12-21): the rule sends at charge_at x range (no reserve_km).
+            rule_band = np.searchsorted(band_low_km, self.charge_at * range_km - 1e-9) - 1
+            self.rule_band[k] = np.full(len(nearest_km), rule_band)
             self.band_level[k] = (band_mid_km - band_mid_km[0]) / (band_mid_km[-1] - band_mid_km[0])
             drive_steps = np.ceil(nearest_km / (self.v0[k] * self.step_h)).astype(int)
             if self.full_charge_hours[k] > 0:                   # plug in
@@ -1014,7 +1015,7 @@ def main():
     ap.add_argument('--battery', choices=['on', 'off'], default=None,   # Xun Li let Claude modify (2026-12-18)
                     help='fleet configs: off = no battery for any type (no charging)')
     ap.add_argument('--charging', choices=['rule', 'policy'], default=None,
-                    help='fleet configs: rule = the reserve rule only, the policy sees no battery; policy = the policy too')
+                    help='fleet configs: rule = sent at charge_at x range, the policy sees no battery; policy = it decides')
     # Xun Li let Claude modify (2026-12-18): --write_config, only write the generated config.
     ap.add_argument('--write_config', action='store_true',
                     help='only write the config of --fleet_ratio / --fleet_mix / --checkpoint / --battery / --charging to generated/, do not run')
