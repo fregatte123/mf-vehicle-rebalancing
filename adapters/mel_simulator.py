@@ -67,8 +67,7 @@ import safe_mf.models.gradient_descent as gd
 import safe_mf.models.matching_simulators as sim
 from safe_mf.models.matching_models import OptimalTransport  # Xun Li let Claude modify (2026-12-18)
 from safe_mf.models.policy import MFPolicy
-from safe_mf.utils.data import normalize_distributions
-from safe_mf.utils.entropy import js_divergence
+# Xun Li let Claude modify (2026-12-21): normalize_distributions and js_divergence no longer imported (JS left the score).
 from safe_mf.utils.utils import cells_to_index, get_neighboring_cells  # Xun Li let Claude modify (2026-12-18)
 
 
@@ -156,7 +155,7 @@ class MelFleetModel:
       moves: repositioned mass spreads from the moved points, matched mass follows the OD matrix, idle mass gets the
       noise; a battery band drops by the km driven (bands_after_drive); swaps and charges count down; go-charge is
       decided each step (bands_after_charge_step);
-      reward: 1/2 (riders served / riders - JS(available vehicles || riders) + 1 + lambda_S beta_S + lambda_B beta_B),
+      reward: 1/2 (riders served / riders + 1 + lambda_S beta_S + lambda_B beta_B) (JS removed on 2026-12-21),
       with the seat-coverage barrier beta_S (one seat per vehicle without pooling) and the battery-reserve barrier
       beta_B. As in the paper, the matching result is held fixed in the gradient."""
 
@@ -520,10 +519,9 @@ class MelFleetModel:
         self.mu = new
         env.mu = sum(self.share[k] * m for (k, b), m in zip(self.layers, self.mu)) + \
             sum(self.share[k] * s for k in self.tracked for s in self.swap[k])
-        # reward: riders served / riders - JS(available vehicles || riders), and the two barriers
+        # reward: riders served / riders and the two barriers (Xun Li let Claude modify (2026-12-21): JS removed)
         served = (matched * supply).sum() / demand.sum()
-        js = js_divergence(normalize_distributions(available), normalize_distributions(demand)).squeeze()
-        reward = 0.5 * (served - js + 1)
+        reward = 0.5 * (served + 1)
         nxt_demand = env.demand_matrix[min(step + 1, T - 1)] * self.demand_scale  # Xun Li let Claude modify (2026-12-18)
         in_service = torch.zeros(1, n, device=dev)       # next step's vehicles in service, scooters at the reserve left out
         phi = torch.zeros((), device=dev)
@@ -539,7 +537,7 @@ class MelFleetModel:
         if self.tracked:
             barriers = barriers + self.lam_B * self.barrier(1 - phi / self.eps, flat=False)
         lifted = 0.5 * (reward + barriers)
-        self.last = {name: float(v) for name, v in dict(served=served, js=js, coverage=coverage, phi=phi, beta_s=beta_s,
+        self.last = {name: float(v) for name, v in dict(served=served, coverage=coverage, phi=phi, beta_s=beta_s,
                                                        barriers=barriers, reward=lifted,
                                                        available=available.sum(),
                                                        swapping=sum(queued.sum() for k in self.tracked for queued in self.swap[k]),
