@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Xun Li let Claude modify (2026-12-21): statuses after the docs commit; the objective built. -->
+<!-- Xun Li let Claude modify (2026-12-21): statuses after the docs commit; the objective built, then reverted. -->
 <!-- Xun Li let Claude modify (2026-12-21): status of the 12-18 and 12-19 logs after commit 03a4b82; the 12-21 log added. -->
 <!-- Xun Li let Claude modify (2026-12-20): new file, the list of all change logs (docs/change_log_<date>_<topic>.html)
      as a compact bar on top; a click shows the change log below. Add each new change log to LOGS below. -->
@@ -44,10 +44,10 @@
 const LOGS = [
   {file: 'change_log_2026-12-21_readable_names_commit.html', date: '12-21', title: 'Readable names, commit',
    summary: 'Readable names and short comments in the new code; commit 03a4b82; change-log status; morning training at 0.25 and the trajectory viewer.',
-   status: [['code', 'pr', 'committed 03a4b82, not pushed'], ['objective build', 'unc', 'built, not committed'], ['log', 'pr', 'committed with the docs, not pushed']]},
+   status: [['code', 'pr', 'committed 03a4b82, not pushed'], ['objective build', 'nb', 'built in d94d434, then reverted'], ['log', 'pr', 'committed with the docs, not pushed']]},
   {file: 'change_log_2026-12-20_objective_battery.html', date: '12-20', title: 'Objective and battery',
    summary: 'Why the policy sent every vehicle to charge; new objective J = SR − λE; stranded vehicles with a sloped barrier, no per-step checks.',
-   status: [['code', 'unc', 'built 2026-12-21, not committed'], ['log', 'pr', 'committed with the docs, not pushed']]},
+   status: [['code', 'nb', 'built in d94d434, then reverted'], ['log', 'pr', 'committed with the docs, not pushed']]},
   {file: 'change_log_2026-12-19_charging_sites_groups_window.html', date: '12-19', title: 'Charging sites, groups, window',
    summary: 'Charging sites per type, go-charge decided each step, charger distance as input, policy groups, time_window, init_battery, measured scenario.',
    status: [['code', 'pr', 'committed 03a4b82, not pushed'], ['configs, site files', 'pr', 'committed 03a4b82, not pushed'], ['design doc 4e', 'pr', 'committed with the docs, not pushed'], ['AV selection docs', 'pr', 'committed 2892545, not pushed']]},

@@ -72,7 +72,3 @@ fleet:                  # fleet evaluation, no pooling; the same fleet as the tr
   reserve_km: 5          # rule: a vehicle is sent at or below max(charge_at x range, distance to its station + this)
   charge_at: 0.2
   charge_to: 0.8         # a plug-in charge stops at 80% (fast charging slows above it)
-  # Xun Li let Claude modify (2026-12-21): the objective agreed on 2026-12-20: SR - lambda_E E + sum_t b(1 - phi_t / epsilon), phi_t = share
-  # of the fleet stranded (battery ran out); no safety band, trip or move check; no go-charge at a full battery.
-  # Remove this key for the old score.
-  objective: {lambda_E: 0.5}
