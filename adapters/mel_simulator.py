@@ -155,7 +155,8 @@ class MelFleetModel:
       moves: repositioned mass spreads from the moved points, matched mass follows the OD matrix, idle mass gets the
       noise; a battery band drops by the km driven (bands_after_drive); swaps and charges count down; go-charge is
       decided each step (bands_after_charge_step);
-      reward: SR + lambda_S beta_S + lambda_B beta_B, SR = riders served / riders over the window, added step by step
+      reward: SR - lambda_E E + lambda_S beta_S + lambda_B beta_B, SR = riders served / riders over the window, added
+      step by step, E = 1 - km with a rider / all km over the window, subtracted at its last step
       (Xun Li let Claude modify (2026-12-21); was 1/2 (riders served / riders of the step + 1 + barriers));
       with the seat-coverage barrier beta_S (one seat per vehicle without pooling) and the battery-reserve barrier
       beta_B. As in the paper, the matching result is held fixed in the gradient."""
@@ -192,6 +193,7 @@ class MelFleetModel:
         cov, res = cfg.get('coverage', {}), cfg.get('battery_reserve', {})
         self.kappa, self.eta, self.margin = cov.get('kappa', 1.0), cov.get('eta', 0.25), cov.get('margin', 0.05)
         self.lam_S, self.eps, self.lam_B = cov.get('weight', 1.0), res.get('epsilon', 0.05), res.get('weight', 1.0)
+        self.lam_E = cfg.get('objective', {}).get('lambda_E', 0.5)   # Xun Li let Claude modify (2026-12-21): E's weight
         G, self.side_km, self.step_h = R.grid, R.side / 1000, R.step_min / 60
         self.G, n = G, G * G
         self.pickup_km = self.side_km / G   # Xun Li let Claude modify (2026-12-18): training trip check
@@ -402,6 +404,8 @@ class MelFleetModel:
             self.swap = {k: [torch.zeros_like(env.mu) for _ in range(max(1, self.countdown[k].max()))] for k in self.tracked}
             # Xun Li let Claude modify (2026-12-21): the window's riders, for SR.
             self.window_riders = float(env.demand_matrix.sum()) * self.demand_scale
+            # Xun Li let Claude modify (2026-12-21): the window's km by kind, for E.
+            self.km_driven = dict(ride=0.0, pickup=0.0, reposition=0.0, charge=0.0)
         # Xun Li let Claude modify (2026-12-18): x demand_scale, requests / this fleet's L (--fleet_ratio).
         demand = env.demand_matrix[step] * self.demand_scale             # (1, cells): requests / L
         od = env.origin_destination_matrix[step]
@@ -472,6 +476,13 @@ class MelFleetModel:
         mean_trip_km = mean_trip_km_t.cpu().numpy()      # from each cell
         for k, b, nxt, m_rep, m_av, m_swap in parts:
             i, w = index[(k, b)], self.share[k]
+            # Xun Li let Claude modify (2026-12-21): km repositioning and to a site, for E.
+            move_km_t = (nxt - self.points).norm(dim=1) * self.side_km
+            self.km_driven['reposition'] = self.km_driven['reposition'] + w * (m_rep * move_km_t).sum()
+            if b is not None:
+                to_site_km = (torch.as_tensor(self.one_step_km[k], dtype=torch.float32, device=dev)
+                              if k in self.charge_each_step else self.nearest_site_km_t[k])
+                self.km_driven['charge'] = self.km_driven['charge'] + w * (m_swap * to_site_km).sum()
             # Xun Li let Claude modify (2026-12-18): + held, the mass that failed the trip check, waits.
             m_mat, m_idle = matched * m_av, (1 - matched) * m_av + held.get((k, b), 0)
             if b is None:
@@ -540,6 +551,12 @@ class MelFleetModel:
             barriers = barriers + self.lam_B * self.barrier(1 - phi / self.eps, flat=False)
         # Xun Li let Claude modify (2026-12-21): SR + barriers; was 1/2 (1/2 (served + 1) + barriers).
         lifted = served + barriers
+        # Xun Li let Claude modify (2026-12-21): km with a rider and to a pickup (one cell); E at the last step.
+        self.km_driven['ride'] = self.km_driven['ride'] + (matched * supply * mean_trip_km_t).sum()
+        self.km_driven['pickup'] = self.km_driven['pickup'] + (matched * supply).sum() * self.pickup_km
+        if step == T - 1:
+            empty_share = 1 - self.km_driven['ride'] / (sum(self.km_driven.values()) + 1e-9)
+            lifted = lifted - self.lam_E * empty_share
         self.last = {name: float(v) for name, v in dict(served=served, coverage=coverage, phi=phi, beta_s=beta_s,
                                                        barriers=barriers, reward=lifted,
                                                        available=available.sum(),
