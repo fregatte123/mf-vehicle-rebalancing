@@ -70,6 +70,9 @@ from safe_mf.models.policy import MFPolicy
 # Xun Li let Claude modify (2026-12-21): normalize_distributions and js_divergence no longer imported (JS left the score).
 from safe_mf.utils.utils import cells_to_index, get_neighboring_cells  # Xun Li let Claude modify (2026-12-18)
 
+# Xun Li let Claude modify (2026-12-21): the countdown of a stranded vehicle: never back in service in the window.
+STRANDED_WAIT = 10 ** 9
+
 
 class MelRequestSimulator(sim.GlobalRequestSimulator):
     """GlobalRequestSimulator whose requests come from real dates (days.npz) instead of draws from rho."""
@@ -716,6 +719,10 @@ class MelFleetModel:
                 continue
             # Xun Li let Claude modify (2026-12-18): the countdown of the band it was sent from.
             wait[on] = self.countdown[k][self.band_when_sent[on], cell[on]]
+        # Xun Li let Claude modify (2026-12-21): a battery that ran out: stranded where the step leaves it, out of
+        # service for the rest of the window.
+        ran_out = tracked & (self.soc < 0)
+        wait[ran_out], busy[ran_out], self.soc[ran_out] = STRANDED_WAIT, 0, 0.0
         done = (waiting | (self.go & ~charged_this_step)) & (wait == 0)   # Xun Li let Claude modify (2026-12-19)
         self.soc[done] = self.km_after_charge[self.kind][done]           # Xun Li let Claude modify (2026-12-18)
         out_xy = self.xy[self.out_idx].copy()
@@ -734,7 +741,10 @@ class MelFleetModel:
                              soc_min=np.array([self.soc[tracked].min() if tracked.any() else np.nan]),
                              # Xun Li let Claude modify (2026-12-18): each type's lowest battery, share of its range
                              charge_min=np.array([(self.soc[self.kind == k] / self.range[k]).min() if k in self.tracked
-                                                  and (self.kind == k).any() else np.nan for k in range(K)])))
+                                                  and (self.kind == k).any() else np.nan for k in range(K)]),
+                             # Xun Li let Claude modify (2026-12-21): stranded vehicles so far, riders this step
+                             stranded=per(np.flatnonzero(wait >= STRANDED_WAIT // 2)),
+                             riders_stranded=per(self.avail, vs.riders_stranded)))
         order = np.r_[self.rep_idx, self.avail[m], self.avail[~m], self.out_idx]   # the order of the new ra_states
         self.kind, self.soc, self.wait, self.busy = self.kind[order], self.soc[order], wait[order], busy[order]
 
@@ -769,6 +779,7 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
         self.kind, self.free_at, self.round = f.avail_kind, f.avail_busy.astype(float), 0
         self.km, self.trips = np.zeros(num_available), np.zeros(num_available, int)
         self.soc0, self.tracked = f.avail_soc.copy(), np.isin(self.kind, f.tracked)   # km left at the step start
+        self.riders_stranded = np.zeros(num_available, int)   # Xun Li let Claude modify (2026-12-21)
         MelVehicleSimulator.current = self
 
     def km_left(self):
@@ -787,8 +798,14 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
             minutes = 60 * (pick_km / f.v0[k] + trip_km / f.v1[k])
             self.free_at[j] = round + max(1, np.ceil(minutes / f.round_min))
             self.vehicles[j, -2:] = (x, y)
+            # Xun Li let Claude modify (2026-12-21): the battery runs out on this pickup or ride: its rider is
+            # stranded and the vehicle takes no more trips (after_step strands it).
+            if self.tracked[j] and pick_km + trip_km > self.km_left()[j]:
+                self.riders_stranded[j] += 1
+                self.free_at[j] = STRANDED_WAIT
+            else:
+                self.trips[j] += 1
             self.km[j] += pick_km + trip_km
-            self.trips[j] += 1
         self.round = round + 1
 
 
