@@ -395,6 +395,13 @@ class MelFleetModel:
         p1 = env._apply_truncated_cdf(next_states[:, 1:2])
         return (p0.T @ (mu.reshape(-1, 1) * p1)).reshape(1, -1)
 
+    # Xun Li let Claude modify (2026-12-22): new method, the repositioned mass into its destination cells.
+    def arrive(self, m_to):
+        """m_to (cells, 8), the mass each cell sends to each destination -> (1, cells), the mass arriving in each
+        cell, before the movement noise (spread); off-map destinations carry no mass."""
+        arrived = torch.zeros(1, self.G * self.G, device=m_to.device)
+        return arrived.index_add(1, self.destination_cell_t, m_to.reshape(1, -1))
+
     # Xun Li let Claude modify (2026-12-22): new method (replaces go_share), one softmax over stay, reposition and
     # go-charge.
     def action_shares(self, policy, k, t, level, actions, can_charge, on_map):
@@ -453,6 +460,12 @@ class MelFleetModel:
                                         for key, (bands, weights) in self.charge_band_weights.items()}
             self.kernel = torch.ones(1, 1, 3, 3, device=dev)
             self.points = env.perturb_cell_centers(env.cell_centers)
+            # Xun Li let Claude modify (2026-12-22): the destination tables on the device; the destinations by km.
+            self.destination_cell_t = torch.as_tensor(self.destination_cell.reshape(-1), device=dev)
+            self.destination_on_map_t = torch.as_tensor(self.destination_on_map, device=dev)
+            self.destination_km_t = torch.as_tensor(self.destination_km, dtype=torch.float32, device=dev)
+            self.destinations_by_km = [(km, torch.as_tensor(np.isclose(self.destination_km, km), device=dev))
+                                       for km in np.unique(np.round(self.destination_km, 9))]
             # Xun Li let Claude modify (2026-12-18, 2026-12-19): per band, by init_battery (default: top band).
             self.mu = [env.mu.clone() if b is None else env.mu * float(self.init_band_share[k][b])
                        for k, b in self.layers]
@@ -482,13 +495,13 @@ class MelFleetModel:
                           else torch.zeros(n, 1, device=dev))
             rows.append(torch.cat([self.points, onehot, level, site_share], 1))
         # Xun Li let Claude modify (2026-12-19): the policy runs only on rows with vehicles (eval mode: rows are
-        # independent); empty rows get "stay, no go-swap, no reposition".
+        # independent); empty rows get zeros (Xun Li let Claude modify (2026-12-22): they carry no mass).
+        # Xun Li let Claude modify (2026-12-22): the outputs are q_1..q_8 and r (was move x, y, go-swap, p).
         all_rows = torch.cat(rows)
         has_vehicles = (torch.cat(group_mass, 1) > 0).reshape(-1)
         live_actions = policy(all_rows[has_vehicles], torch.cat(self.mu_seen_by_policy(self.mu), 1), demand,
-                              exploration, self.first_step + step)   # move x, y, go-swap, p; the clock step
+                              exploration, self.first_step + step)   # the clock step
         actions = torch.zeros(all_rows.shape[0], live_actions.shape[1], device=dev)
-        actions[:, 2] = -1.0
         actions = actions.index_put((has_vehicles.nonzero().squeeze(1),), live_actions)
         index = {lb: i for i, lb in enumerate(self.layers)}
         parts, available = [], torch.zeros(1, n, device=dev)
@@ -496,27 +509,23 @@ class MelFleetModel:
         for i, (k, b) in enumerate(self.layers):
             group = self.group_index[(k, b)]             # Xun Li let Claude modify (2026-12-19): the band's group
             a = actions[group * n:(group + 1) * n]
-            move = a[:, :2] / torch.clamp(a[:, :2].norm(dim=1, keepdim=True), min=1.0)
-            nxt = torch.clamp(self.points + self.reach[k] * move, 0.0, 1.0)  # a fraction of the maximum distance
-            p_rep = a[:, 3].reshape(1, -1)
-            if b is None:
-                p_swap = torch.zeros_like(p_rep)
+            mu = self.mu[i]
+            # Xun Li let Claude modify (2026-12-22): stay, go-charge and the 8 destinations (was: a move and p).
+            level = float(self.band_mid_share[k][b]) if b is not None else 0.0
+            can_charge = self.policy_charges and b is not None
+            p_stay, p_go, p_to = self.action_shares(policy, k, step, level, a, can_charge, self.destination_on_map_t)
+            if self.policy_charges or b is None:
+                p_swap, keep = p_go.reshape(1, -1), 1.0
             else:
                 # Xun Li let Claude modify (2026-12-21): the move check removed.
                 # Xun Li let Claude modify (2026-12-18): go-swap from the policy or, with charging: rule, the rule.
                 rule_sends = torch.tensor(b <= self.rule_band[k], device=dev).reshape(1, -1)
-                p_swap = rule_sends.float()              # Xun Li let Claude modify (2026-12-22): policy: softmax below
-            mu = self.mu[i]
-            m_rep, m_av, m_swap = (1 - p_swap) * p_rep * mu, (1 - p_swap) * (1 - p_rep) * mu, p_swap * mu
-            if self.policy_charges:
-                # Xun Li let Claude modify (2026-12-22): one softmax over stay, reposition and go-charge (was: go
-                # from 1b, then p).
-                level = float(self.band_mid_share[k][b]) if b is not None else 0.0
-                shares = self.action_shares(policy, k, step, level, a, b is not None)
-                p_stay, p_rep, p_swap = (p.reshape(1, -1) for p in shares)
-                m_rep, m_av, m_swap = p_rep * mu, p_stay * mu, p_swap * mu
+                p_swap = rule_sends.float()
+                keep = 1 - p_swap                        # Xun Li let Claude modify (2026-12-22): the rule sends first
+            m_swap, m_av = p_swap * mu, keep * p_stay.reshape(1, -1) * mu
+            m_to = (keep * mu).reshape(-1, 1) * p_to     # (cells, 8): the mass sent to each destination
             available = available + self.share[k] * m_av
-            parts.append((k, b, nxt, m_rep, m_av, m_swap))
+            parts.append((k, b, m_to, m_to.sum(1).reshape(1, -1), m_av, m_swap))   # m_to.sum: repositioned
         # matching: the paper's optimal transport, all types' available vehicles (trips per step each) to the demand
         supply = self.trips * available
         matched = env.mf_matching.get_matched_proportions(supply, demand)
@@ -525,11 +534,11 @@ class MelFleetModel:
         new = [torch.zeros(1, n, device=dev) for _ in self.layers]
         rep_next, mat_next, idle_next = (torch.zeros(1, n, device=dev) for _ in range(3))
         mean_trip_km = mean_trip_km_t.cpu().numpy()      # from each cell
-        for k, b, nxt, m_rep, m_av, m_swap in parts:
+        for k, b, m_to, m_rep, m_av, m_swap in parts:
             i, w = index[(k, b)], self.share[k]
             # Xun Li let Claude modify (2026-12-21): km repositioning and to a site, for E.
-            move_km_t = (nxt - self.points).norm(dim=1) * self.side_km
-            self.km_driven['reposition'] = self.km_driven['reposition'] + w * (m_rep * move_km_t).sum()
+            # Xun Li let Claude modify (2026-12-22): each destination's km (was the km to the landing point).
+            self.km_driven['reposition'] = self.km_driven['reposition'] + w * (m_to * self.destination_km_t).sum()
             if b is not None:
                 to_site_km = (torch.as_tensor(self.one_step_km[k], dtype=torch.float32, device=dev)
                               if k in self.charge_each_step else self.nearest_site_km_t[k])
@@ -537,14 +546,23 @@ class MelFleetModel:
             m_mat, m_idle = matched * m_av, (1 - matched) * m_av   # Xun Li let Claude modify (2026-12-21): no held
             if b is None:
                 # Xun Li let Claude modify (2026-12-18): self.spread (same math, faster) instead of env._step_probabilistic.
-                r_, t_, s_ = self.spread(env, nxt, m_rep), m_mat @ od, self.spread(env, self.points, m_idle)
+                # Xun Li let Claude modify (2026-12-22): the repositioned mass into its destination cells, then the
+                # movement noise around their centres (was: spread around the landing point).
+                r_ = self.spread(env, self.points, self.arrive(m_to))
+                t_, s_ = m_mat @ od, self.spread(env, self.points, m_idle)
                 new[i] = new[i] + r_ + t_ + s_
             else:
                 # Xun Li let Claude modify (2026-12-18): the battery drops by the km driven (also the trip below).
-                move_km = ((nxt - self.points).norm(dim=1) * self.side_km).detach().cpu().numpy()
+                # Xun Li let Claude modify (2026-12-22): repositioned: by each destination's km, then the movement
+                # noise once per band (was: by the km to the landing point).
+                landed = {}
+                for km, same_km in self.destinations_by_km:
+                    arrived = self.arrive(m_to * same_km)
+                    for band, wt in self.bands_after_drive(k, b, km, dev):
+                        landed[band] = landed.get(band, 0) + wt * arrived
                 r_, t_ = 0, 0
-                for band, wt in self.bands_after_drive(k, b, move_km, dev):        # repositioned: by the move
-                    x = self.spread(env, nxt, wt * m_rep)  # Xun Li let Claude modify (2026-12-18): self.spread
+                for band, mass in landed.items():
+                    x = self.spread(env, self.points, mass)
                     if band < 0:                         # Xun Li let Claude modify (2026-12-21): ran out, stranded
                         self.stranded[k] = self.stranded[k] + x
                         continue
