@@ -233,6 +233,18 @@ class MelFleetModel:
         self.destination_on_map = (destination_x >= 0) & (destination_x < G) & (destination_y >= 0) & (destination_y < G)
         self.destination_cell = np.clip(destination_x, 0, G - 1) * G + np.clip(destination_y, 0, G - 1)
         self.destination_km = np.hypot(*self.destination_offsets.T) * self.side_km / G   # 0.56 or 0.79 km
+        # Xun Li let Claude modify (2026-12-22): each cell's 8 direction sectors, for the policy's local inputs: the
+        # cells within 2 km whose direction is within 22.5 degrees of a destination's direction (sector, cell, cell).
+        self.sector_km = 2.0
+        offset_to = centres[None, :, :] - centres[:, None, :]           # (cell i, cell m, x y): from i to m
+        km_to = np.linalg.norm(offset_to, axis=2) * self.side_km
+        angle_to = np.arctan2(offset_to[..., 1], offset_to[..., 0])
+        destination_angle = np.arctan2(self.destination_offsets[:, 1], self.destination_offsets[:, 0])
+        off_angle = np.angle(np.exp(1j * (angle_to[None] - destination_angle[:, None, None])))   # in (-pi, pi]
+        in_sector = (km_to[None] > 0) & (km_to[None] <= self.sector_km) & (np.abs(off_angle) <= np.pi / 8)
+        self.sector_t = torch.tensor(in_sector.reshape(-1, n), dtype=torch.float32)        # (8 x cells, cells)
+        self.sector_size_t = torch.clamp(self.sector_t.sum(1), min=1.0)                   # cells in each sector
+        self.local_input_size = 2 * (len(self.destination_offsets) + 1)  # riders, vehicles: 8 sectors + own cell
         # Xun Li let Claude modify (2026-12-19): each type's sites (charge_sites CSV, else the rail stations) and, per
         # cell, its nearest site: position, km, the whole trip there (to_nearest_site), one step towards it (one_step_*).
         self.to_nearest_site, self.nearest_site_km_t, self.nearest_site_xy, self.nearest_site_km = {}, {}, {}, {}
@@ -395,6 +407,21 @@ class MelFleetModel:
         p1 = env._apply_truncated_cdf(next_states[:, 1:2])
         return (p0.T @ (mu.reshape(-1, 1) * p1)).reshape(1, -1)
 
+    # Xun Li let Claude modify (2026-12-22): new method, the policy's local inputs.
+    def local_inputs(self, demand, vehicles):
+        """demand, vehicles (cells,): riders asking and vehicles in service per cell -> (cells, 18): per cell, the
+        riders, then the vehicles, in each of the 8 direction sectors (mean per cell of the sector) and in the cell
+        itself, each divided by the map's mean per cell."""
+        n = self.G * self.G
+        sectors, sector_size = self.sector_t.to(demand.device), self.sector_size_t.to(demand.device)
+
+        def relative(values):
+            sector_mean = (sectors @ values) / sector_size                  # (8 x cells,)
+            columns = torch.cat([sector_mean.reshape(-1, n).T, values.reshape(n, 1)], 1)
+            return columns / (values.sum() / n + 1e-12)
+
+        return torch.cat([relative(demand), relative(vehicles)], 1)
+
     # Xun Li let Claude modify (2026-12-22): new method, the repositioned mass into its destination cells.
     def arrive(self, m_to):
         """m_to (cells, 8), the mass each cell sends to each destination -> (1, cells), the mass arriving in each
@@ -484,6 +511,10 @@ class MelFleetModel:
         rows, group_mass = [], [torch.zeros(1, n, device=dev) for _ in self.groups]
         for (k, b), mass in zip(self.layers, self.mu):
             group_mass[self.group_index[(k, b)]] = group_mass[self.group_index[(k, b)]] + mass.detach()
+        # Xun Li let Claude modify (2026-12-22): the local inputs (riders and vehicles in service around each cell),
+        # the same for every group of a cell.
+        vehicles_here = sum(self.share[k] * m for (k, b), m in zip(self.layers, self.mu)).reshape(-1)
+        local = self.local_inputs(demand.reshape(-1), vehicles_here)
         for k, group in self.groups:
             onehot = torch.zeros(n, len(self.names), device=dev)
             onehot[:, k] = 1.0
@@ -493,7 +524,8 @@ class MelFleetModel:
             # Xun Li let Claude modify (2026-12-19): + the share of a full battery needed to reach the nearest site.
             site_share = ((self.nearest_site_km_t[k] / self.range[k]).reshape(-1, 1) if k in self.tracked
                           else torch.zeros(n, 1, device=dev))
-            rows.append(torch.cat([self.points, onehot, level, site_share], 1))
+            # Xun Li let Claude modify (2026-12-22): + the local inputs.
+            rows.append(torch.cat([self.points, onehot, level, site_share, local], 1))
         # Xun Li let Claude modify (2026-12-19): the policy runs only on rows with vehicles (eval mode: rows are
         # independent); empty rows get zeros (Xun Li let Claude modify (2026-12-22): they carry no mass).
         # Xun Li let Claude modify (2026-12-22): the outputs are q_1..q_8 and r (was move x, y, go-swap, p).
@@ -711,8 +743,14 @@ class MelFleetModel:
                 mu_in.append(np.bincount(cells[on], minlength=n) / fleet.L[k])
             mu_in = torch.tensor(np.concatenate(fleet.mu_seen_by_policy(mu_in)), dtype=torch.float32,
                                  device=dev).reshape(1, -1)
+            # Xun Li let Claude modify (2026-12-22): the local inputs of each vehicle's cell (vehicles in service per
+            # cell / the fleet, as sum_k share_k mu_k in training).
+            per_cell = np.bincount(cells[in_service], minlength=n) / fleet.L.sum()
+            vehicles_here = torch.tensor(per_cell, dtype=torch.float32, device=dev)
+            local = fleet.local_inputs((demand * fleet.demand_scale).reshape(-1), vehicles_here)[torch.from_numpy(cells)]
+            rows_in = torch.cat([states, onehot, level, site_share, local], 1)   # + the local inputs
             # Xun Li let Claude modify (2026-12-18): x demand_scale, requests / this fleet's L (--fleet_ratio).
-            a = policy(torch.cat([states, onehot, level, site_share], 1), mu_in, demand * fleet.demand_scale, exploration,
+            a = policy(rows_in, mu_in, demand * fleet.demand_scale, exploration,
                        None if step_ is None else fleet.first_step + step_)   # Xun Li let Claude modify (2026-12-19)
             # Xun Li let Claude modify (2026-12-18): x policy_charges (charging: rule, the policy sends nobody).
             # Xun Li let Claude modify (2026-12-22): the shares with each vehicle's own battery and cell: go-charge
@@ -995,7 +1033,9 @@ class MelFleetPolicy(MFPolicy):
         self.action_dim = len(f.destination_offsets)
         self.encoder = nn.Linear(f.mu_dim + num_cells, h, bias=False)
         # Xun Li let Claude modify (2026-12-19): + 2, battery level and site share; older checkpoints no longer load.
-        self.model[0] = nn.Linear(state_dim + len(f.names) + 2 + h + (1 if non_stationary else 0), h)
+        # Xun Li let Claude modify (2026-12-22): + the 18 local inputs (riders and vehicles: 8 sectors, own cell).
+        inputs = state_dim + len(f.names) + 2 + f.local_input_size + h + (1 if non_stationary else 0)
+        self.model[0] = nn.Linear(inputs, h)
         self.model[-2] = nn.Linear(hidden_dims[-1], self.action_dim + 1)
         self.model[-1] = KeepInputTanh()                 # Xun Li let Claude modify (2026-12-22)
         self.reset_weights()
