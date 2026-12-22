@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-23): commit status after PR #2 and PR #3 were merged into main. -->
 <!-- Xun Li let Claude modify (2026-12-21): commit status: this log committed with the docs; the 12-20 decisions being built. -->
 <!-- Xun Li let Claude modify (2026-12-21): commit status: the code and configs are committed in 03a4b82 (not pushed); names renamed for readability. -->
 <!-- Xun Li let Claude modify (2026-12-20): left contents nav (section links, the section in view highlighted, a link to all change logs). -->
@@ -47,13 +48,13 @@
 
 <h1>Change log 2026-12-18: battery and charging for every vehicle type</h1>
 <div class="muted">Code changes made on 18 December 2026, committed on 21 December in <code>03a4b82</code> together with the 2026-12-19 work. Next: <a href="change_log_2026-12-19_charging_sites_groups_window.html">change log 2026-12-19</a>, <a href="change_log_2026-12-20_objective_battery.html">change log 2026-12-20</a>. Design: <a href="heterogeneous_fleet_design.html">design doc</a> Sections 4c, 4d, 12.1 (committed in <code>2892545</code>).</div>
-<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-21, after <code>03a4b82</code>):
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-23, after PR #2 and PR #3 were merged):
 <table>
   <tr><th>Part</th><th>Committed?</th></tr>
-  <tr><td>Code: <code>adapters/mel_simulator.py</code> (every block tagged 2026-12-18)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
-  <tr><td>Configs: the three fleet configs (the 2026-12-18 keys)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
-  <tr><td>Design doc text for this day (Sections 4c, 4d, 12.7)</td><td><span class="tag cmt">committed</span> in <code>2892545</code> (not pushed yet)</td></tr>
-  <tr><td>This change log</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+  <tr><td>Code: <code>adapters/mel_simulator.py</code> (every block tagged 2026-12-18)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (in main via PR #3)</td></tr>
+  <tr><td>Configs: the three fleet configs (the 2026-12-18 keys)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (in main via PR #3)</td></tr>
+  <tr><td>Design doc text for this day (Sections 4c, 4d, 12.7)</td><td><span class="tag cmt">committed</span> in <code>2892545</code> (in main via PR #3)</td></tr>
+  <tr><td>This change log</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (in main via PR #3)</td></tr>
 </table></div>
 <div class="note">The code names in this log are those of the day. On 2026-12-21 the new code was renamed for readability before the commit (e.g. <code>Bk</code> → <code>num_bands</code>, <code>edges</code> → <code>band_edges_km</code>, <code>go_to</code> → <code>one_step_to_site</code>, <code>dst_t</code> → <code>nearest_site_km_t</code>, <code>s0</code> → <code>first_step</code>).</div>
 <div class="note">Every changed code block is tagged <code>Xun Li let Claude modify (2026-12-18)</code>. Some of it is replaced by later work: the config values by the measured scenario on 2026-12-19; the safety band, the trip and move checks and the reserve-share barrier by the decision of 2026-12-20 (agreed, not built).</div>

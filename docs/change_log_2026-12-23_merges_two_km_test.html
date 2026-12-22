@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-23): new file, change log of 2026-12-23: the merges into main (PR #2, PR #3),
+     the change-log statuses (PR #4), the forced 2 km test, removing the local inputs (PR #5) and the mistaken revert. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-23: merges, the 2 km test, removing the local inputs</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  pre { background: var(--bg); padding: 10px 12px; border-radius: 6px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .rep { background: #eaeef2; color: #59636e; }
+  .br { background: #ddf4ff; color: #0550ae; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+  .f { font-family: "Times New Roman", serif; font-size: 16px; padding: 6px 14px; background: var(--bg); border-radius: 6px; margin: 8px 0; }
+
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; }
+</style>
+</head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-23</a><a href="#commit">Commit status</a><a href="#s-1-merges">1. Merges into main</a><a href="#s-2-statuses">2. Change-log statuses</a><a href="#s-3-two-km">3. Forced 2 km test</a><a href="#s-4-local">4. Removing the local inputs</a><a href="#s-5-policy">5. The policy on main</a><a href="#s-6-rules">6. Rules agreed</a><a href="#s-7-next">7. Next</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-23: merges, the 2 km test, removing the local inputs</h1>
+<div class="muted">Written on 23 December 2026, covering the evening of 22 December after the <a href="change_log_2026-12-22_destinations_match_first.html">second 2026-12-22 change log</a> and the night of 23 December. Times are Melbourne time.</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-23):
+<table>
+  <tr><th>Part</th><th>Committed?</th></tr>
+  <tr><td>PR #2 (<code>fleet-ratio-mix</code> up to <code>3607974</code>)</td><td><span class="tag cmt">merged</span> on GitHub, <code>bb1e078</code></td></tr>
+  <tr><td>PR #3 (the 27 later commits of <code>fleet-ratio-mix</code>, with the change logs)</td><td><span class="tag cmt">merged</span> on GitHub, <code>fd7bc78</code></td></tr>
+  <tr><td>Change-log statuses (Section 2) and this change log</td><td><span class="tag br">committed on branch <code>docs-status-after-merge</code></span>, PR #4 (open)</td></tr>
+  <tr><td>Removing the local inputs (Section 4): <code>9e52392</code></td><td><span class="tag br">committed on branch <code>remove-local-inputs</code></span>, PR #5 (open)</td></tr>
+  <tr><td>The mistaken revert of the 8 destinations (Section 4): <code>a743de5</code></td><td>branch <code>revert-8-neighbours</code>, local only, not pushed, not to be used</td></tr>
+  <tr><td>Match first (<code>dcf3342</code>, <code>d535ddb</code>)</td><td>branch <code>reposition-after-matching</code>, local only, not merged (decision)</td></tr>
+  <tr><td>Destinations within 2 km (Section 7)</td><td>not built</td></tr>
+  <tr><td>Test scripts and results</td><td>kept local (scratch scripts, git-ignored results)</td></tr>
+</table></div>
+
+<h2 id="s-1-merges">1. Merges into main</h2>
+<table>
+  <tr><th>Time</th><th>What</th><th>Result</th></tr>
+  <tr><td>2026-12-22 23:44–23:45</td><td>The second 2026-12-22 log committed on <code>fleet-ratio-mix</code> (<code>a847fd3</code>, <code>7e3496c</code>); all change logs copied onto local <code>main</code> (<code>f7cf352</code>); <code>fleet-ratio-mix</code> merged into local <code>main</code> (<code>de72970</code>)</td><td>undone at the user's request: no merges on the local machine</td></tr>
+  <tr><td>23:54</td><td>Pull request #2 (<code>fleet-ratio-mix</code>) merged on GitHub (<code>bb1e078</code>)</td><td>it held only what had been pushed: commits up to <code>3607974</code> (2026-12-18)</td></tr>
+  <tr><td>23:55</td><td>Local <code>main</code> reset to GitHub's (<code>bb1e078</code>); <code>fleet-ratio-mix</code> pushed: 27 commits, <code>3607974</code> → <code>7e3496c</code></td><td>the work of 2026-12-19 to 2026-12-22 and the change logs on GitHub</td></tr>
+  <tr><td>23:57</td><td>Pull request #3 (<code>fleet-ratio-mix</code> → <code>main</code>) opened and merged on GitHub (<code>fd7bc78</code>); local <code>main</code> fast-forwarded</td><td>the 8 destinations, the local inputs and every change log in <code>main</code></td></tr>
+</table>
+
+<h2 id="s-2-statuses">2. Change-log statuses <span class="tag br">PR #4</span></h2>
+<p>Every change log's commit-status box and the list page said "not pushed yet" or "PR #2, not in main"; they now say <b>in main via PR #3</b> (or PR #2). The 2026-12-20 log records its decisions as rebuilt one per commit (<code>0399163</code> … <code>fab9f15</code>). Text describing the state at the time is left as history.</p>
+
+<h2 id="s-3-two-km">3. Forced 2 km test: moves within 2 km pay, one-cell moves do not</h2>
+<p>On the match-first code (<code>d535ddb</code>) with its trained policy, in the training model: a share of each cell's idle vehicles (after matching) is forced to the cell with the most unserved riders at the next step (from a baseline run), chosen among (a) the 8 neighbours or (b) the 36 cells within 2 km. Every rollout replays the same day (fixed seed; the same seed twice gives the same J), so there is no noise.</p>
+<table>
+  <tr><th>Target</th><th>Idle moved</th><th>ΔSR</th><th>ΔE</th><th>ΔJ (λ<sub>E</sub> 0.5)</th><th>ΔJ (λ<sub>E</sub> 0)</th></tr>
+  <tr><td rowspan="3">best of the 8 neighbours (median 0.79 km)</td><td>25%</td><td>+0.0003</td><td>+0.0003</td><td>+0.0001</td><td>+0.0003</td></tr>
+  <tr><td>50%</td><td>+0.0001</td><td>−0.0001</td><td>+0.0001</td><td>+0.0001</td></tr>
+  <tr><td>100%</td><td>−0.0008</td><td>+0.0013</td><td>−0.0015</td><td>−0.0009</td></tr>
+  <tr><td rowspan="3"><b>best within 2 km</b> (median 1.24 km)</td><td>25%</td><td><b>+0.014</b></td><td>+0.008</td><td><b>+0.010</b></td><td>+0.014</td></tr>
+  <tr><td>50%</td><td><b>+0.021</b></td><td>+0.015</td><td><b>+0.013</b></td><td>+0.021</td></tr>
+  <tr><td>100%</td><td><b>+0.026</b></td><td>+0.027</td><td><b>+0.013</b></td><td>+0.026</td></tr>
+</table>
+<p>The 8 neighbours give exactly nothing: training matching already lets a vehicle serve riders in its neighbouring cells, so one cell closer reaches nobody new. Targets 2–3 cells away make riders reachable that were not, and pay even after the empty-km cost. The destination set should cover about 2 km, not one cell.</p>
+
+<h2 id="s-4-local">4. Removing the local inputs <span class="tag br">PR #5</span></h2>
+<p>The user asked to remove the local input logic (no gain: SR 42.8% with the 18 sector inputs, 43.5% without) and keep everything else.</p>
+<ul>
+  <li><b>First, a misunderstanding:</b> branch <code>revert-8-neighbours</code>, commit <code>a743de5</code>, reverted the 8 destinations as well as the local inputs, taking the code back to <code>ca4295f</code> (softmax + z with the paper's x/y move, which still uses tanh). This was not wanted; the branch is local only and is not used.</li>
+  <li><b>Then the intended change:</b> branch <code>remove-local-inputs</code> from <code>main</code>, one revert of <code>3e38133</code> only (<code>9e52392</code>), pushed as PR #5. The code equals <code>3b7f78f</code>: the 8 conditional destinations, no local inputs, 520 inputs.</li>
+</ul>
+
+<h2 id="s-5-policy">5. The policy on main after PR #5</h2>
+<p>Inputs per row (cell, vehicle group): the cell's x, y; the type; the group's battery level; the battery share needed to reach the nearest site; a 512-number map summary of μ and demand (the same for every row); the clock step. Outputs: 9 values used <b>before tanh</b>, with no noise: q<sub>1</sub> … q<sub>8</sub> (one per neighbouring cell) and r.</p>
+<div class="f">(p<sub>stay</sub>, p<sub>rep</sub>, p<sub>go</sub>) = softmax(0, r, (θ<sub>k,t</sub> − ℓ)/τ), &nbsp; P(j | rep) = softmax(q<sub>1</sub>, …, q<sub>8</sub>), &nbsp; p<sub>→j</sub> = p<sub>rep</sub> P(j | rep)</div>
+<p>In training the mass p<sub>→j</sub> μ is shifted into neighbour j and spread with the movement noise; in evaluation one draw per vehicle picks go-charge, a neighbour or stay. Where tanh was used:</p>
+<table>
+  <tr><th>When</th><th>Commit</th><th>Tanh on the outputs the policy uses</th></tr>
+  <tr><td>before 2026-12-22</td><td>paper, 1b</td><td>on every output (move x, y, go, p)</td></tr>
+  <tr><td>2026-12-22 18:16</td><td><code>ca4295f</code> softmax + z</td><td>removed from the reposition score only; the x/y move kept it</td></tr>
+  <tr><td><b>2026-12-22 19:31</b></td><td><b><code>f6dd684</code></b></td><td><b>removed from all</b>: x/y replaced by the destination scores</td></tr>
+  <tr><td>2026-12-23 00:17</td><td><code>a743de5</code> (not used)</td><td>back on x/y, by the mistaken revert</td></tr>
+</table>
+<p>The tanh layer stays in the network because the paper's code expects it; the policy reads the values before it.</p>
+
+<h2 id="s-6-rules">6. Rules agreed</h2>
+<ul>
+  <li>Change logs go on <code>main</code>.</li>
+  <li>No merges on the local machine: work goes on a branch, is pushed, and the user merges the pull request on GitHub; local <code>main</code> is then fast-forwarded.</li>
+  <li>Branch <code>reposition-after-matching</code> (match first) is kept apart and not merged.</li>
+</ul>
+
+<h2 id="s-7-next">7. Next (not built)</h2>
+<p>Widen the destinations from the 8 neighbours to the 36 cells within 2 km (Section 3): only the destination list grows (and the number of q outputs); the conditional shares, mass shifting and evaluation draw stay. Still open: whether on <code>main</code> (repositioning before matching, untested at 2 km) or on top of match first.</p>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-23): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>
