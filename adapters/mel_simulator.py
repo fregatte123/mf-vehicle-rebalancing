@@ -684,8 +684,9 @@ class MelFleetModel:
     def eval_policy(self, env, step, policy):
         """Hook A: the policy the paper's step calls. A MelFleetPolicy gets each vehicle's position, type and battery
         layer, and mu per layer counted from the vehicles in service; one draw per vehicle picks go-charge, a
-        destination or stay, and its move is the destination's cell offset (Xun Li let Claude modify (2026-12-22): was
-        the move scaled to the vehicle's maximum distance). Another policy (no rebalancing) is used as it is and never
+        destination or stay; a vehicle with no trip in the step moves at its end by the destination's cell offset, in
+        after_step (Xun Li let Claude modify (2026-12-22): match first; was the move scaled to the vehicle's maximum
+        distance, before the matching). Another policy (no rebalancing) is used as it is and never
         sends a scooter to swap; the hard rule still does."""
         n_veh = env.ra_states.shape[0]
         if step == 0:                                    # a new day: types in blocks, full batteries, nothing pending
@@ -695,6 +696,8 @@ class MelFleetModel:
             self.soc *= np.random.uniform(low, high, n_veh)
             env.get_matched_states = lambda states, od: states   # matched vehicles stay at their rider's drop-off
         self.swap_draw = np.zeros(n_veh, bool)
+        # Xun Li let Claude modify (2026-12-22): match first: nobody repositions unless the fleet policy draws it.
+        self.reposition_draw, self.reposition_move = np.zeros(n_veh, bool), np.zeros((n_veh, 2))
         if not isinstance(policy, MelFleetPolicy):
             return policy
         fleet = self
@@ -738,10 +741,12 @@ class MelFleetModel:
             fleet.swap_draw = draw < go_share                                      # go-charge
             reposition = (go_share <= draw) & (draw < edges[:, -1])                # one of the destinations
             destination = np.minimum((draw[:, None] >= edges).sum(1), edges.shape[1] - 1)
-            move = np.where(reposition[:, None], fleet.destination_offsets[destination] / fleet.G, 0.0)
-            move = torch.tensor(move, dtype=torch.float32, device=dev)             # the destination's cell offset
-            rep_flag = torch.from_numpy(reposition.astype(np.float32)).to(dev)     # 1 = reposition, 0 = not
-            return torch.cat([move, rep_flag.reshape(-1, 1)], 1)   # the paper's format
+            # Xun Li let Claude modify (2026-12-22): match first: the draw is kept; a vehicle with no trip this step
+            # moves at its end (after_step). The paper's step repositions nobody before the matching (flag 0; was: the
+            # destination's offset and flag 1).
+            fleet.reposition_draw = reposition
+            fleet.reposition_move = np.where(reposition[:, None], fleet.destination_offsets[destination] / fleet.G, 0.0)
+            return torch.zeros(n_veh, 3, device=dev)   # the paper's format: move x, y and the reposition flag
 
         return act
 
@@ -774,12 +779,28 @@ class MelFleetModel:
 
     def after_step(self, env, step, mask_controlled, matched_mask):
         """Hook C: battery used, trips that run past the step end, swap countdowns (full again at 0), the newly sent
-        scooters placed at their nearest station, the vehicles out of service put back into ra_states and mu."""
+        scooters placed at their nearest station, the vehicles out of service put back into ra_states and mu.
+        Xun Li let Claude modify (2026-12-22): first, the idle vehicles that drew reposition move to their destination
+        cell (match first)."""
         vs, K, n = MelVehicleSimulator.current, len(self.names), len(self.kind)
         m = matched_mask.cpu().numpy()
         km = np.zeros(n)
         km[self.rep_idx] = self.rep_km[self.rep_idx]
         km[self.avail] += vs.km
+        # Xun Li let Claude modify (2026-12-22): match first: a vehicle free at the step's start, in service and with
+        # no trip in it, that drew reposition moves to its destination cell now (with the movement noise). Its row
+        # in ra_states: after the repositioned and the matched ones, in the order of self.avail[~m].
+        idle = self.avail[~m]
+        moves = self.reposition_draw[idle] & (self.busy[idle] == 0)
+        self.moved_idx = idle[moves]
+        if len(self.moved_idx):
+            rows = torch.from_numpy(len(self.rep_idx) + int(m.sum()) + np.flatnonzero(moves)).to(env.ra_states.device)
+            start = torch.from_numpy(self.xy[self.moved_idx]).type(env.ra_states.dtype).to(env.ra_states.device)
+            step_to = torch.from_numpy(self.reposition_move[self.moved_idx]).type(start.dtype).to(start.device)
+            end = env.add_noise_to_states(torch.clamp(start + step_to, env.state_space[0], env.state_space[1]))
+            env.mu = env.mu - env.mf_deterministic_step(env.ra_states[rows]) + env.mf_deterministic_step(end)
+            env.ra_states[rows] = end
+            km[self.moved_idx] += (torch.linalg.norm(end - start, dim=1) * self.side_km).cpu().numpy()
         tracked = np.isin(self.kind, self.tracked)
         self.soc[tracked] -= km[tracked]
         busy = np.zeros(n, int)
