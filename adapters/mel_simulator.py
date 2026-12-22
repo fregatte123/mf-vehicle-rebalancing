@@ -522,10 +522,13 @@ class MelFleetModel:
                 rule_sends = torch.tensor(b <= self.rule_band[k], device=dev).reshape(1, -1)
                 p_swap = rule_sends.float()
                 keep = 1 - p_swap                        # Xun Li let Claude modify (2026-12-22): the rule sends first
-            m_swap, m_av = p_swap * mu, keep * p_stay.reshape(1, -1) * mu
-            m_to = (keep * mu).reshape(-1, 1) * p_to     # (cells, 8): the mass sent to each destination
+            # Xun Li let Claude modify (2026-12-22): match first: all but go-charge enter the matching; the idle mass
+            # splits after it, by the shares given not going to charge (stay, the 8 destinations).
+            not_charging = p_stay + p_to.sum(1)          # = 1 - p_go
+            m_swap, m_av = p_swap * mu, keep * not_charging.reshape(1, -1) * mu
+            idle_shares = torch.cat([p_stay.reshape(-1, 1), p_to], 1) / torch.clamp(not_charging, min=1e-12)[:, None]
             available = available + self.share[k] * m_av
-            parts.append((k, b, m_to, m_to.sum(1).reshape(1, -1), m_av, m_swap))   # m_to.sum: repositioned
+            parts.append((k, b, idle_shares, None, m_av, m_swap))   # filled in after the matching
         # matching: the paper's optimal transport, all types' available vehicles (trips per step each) to the demand
         supply = self.trips * available
         matched = env.mf_matching.get_matched_proportions(supply, demand)
@@ -534,8 +537,13 @@ class MelFleetModel:
         new = [torch.zeros(1, n, device=dev) for _ in self.layers]
         rep_next, mat_next, idle_next = (torch.zeros(1, n, device=dev) for _ in range(3))
         mean_trip_km = mean_trip_km_t.cpu().numpy()      # from each cell
-        for k, b, m_to, m_rep, m_av, m_swap in parts:
+        for part, (k, b, idle_shares, _, m_av, m_swap) in enumerate(parts):
             i, w = index[(k, b)], self.share[k]
+            m_mat, m_idle = matched * m_av, (1 - matched) * m_av   # Xun Li let Claude modify (2026-12-21): no held
+            # Xun Li let Claude modify (2026-12-22): match first: the idle mass stays or goes to the 8 destinations.
+            m_to = m_idle.reshape(-1, 1) * idle_shares[:, 1:]     # (cells, 8): the idle mass sent to each destination
+            m_idle = m_idle * idle_shares[:, 0].reshape(1, -1)    # the idle mass that stays
+            parts[part] = (k, b, m_to, m_to.sum(1).reshape(1, -1), m_av, m_swap)   # m_to.sum: repositioned
             # Xun Li let Claude modify (2026-12-21): km repositioning and to a site, for E.
             # Xun Li let Claude modify (2026-12-22): each destination's km (was the km to the landing point).
             self.km_driven['reposition'] = self.km_driven['reposition'] + w * (m_to * self.destination_km_t).sum()
@@ -543,7 +551,6 @@ class MelFleetModel:
                 to_site_km = (torch.as_tensor(self.one_step_km[k], dtype=torch.float32, device=dev)
                               if k in self.charge_each_step else self.nearest_site_km_t[k])
                 self.km_driven['charge'] = self.km_driven['charge'] + w * (m_swap * to_site_km).sum()
-            m_mat, m_idle = matched * m_av, (1 - matched) * m_av   # Xun Li let Claude modify (2026-12-21): no held
             if b is None:
                 # Xun Li let Claude modify (2026-12-18): self.spread (same math, faster) instead of env._step_probabilistic.
                 # Xun Li let Claude modify (2026-12-22): the repositioned mass into its destination cells, then the
@@ -644,7 +651,8 @@ class MelFleetModel:
         mu_rep = sum(self.share[k] * m_rep for k, b, _, m_rep, _, _ in parts)
         mu_mat = sum(self.share[k] * matched * m_av for k, b, _, _, m_av, _ in parts)
         # Xun Li let Claude modify (2026-12-21): no held mass (the trip check removed).
-        mu_idle = sum(self.share[k] * (1 - matched) * m_av for k, b, _, _, m_av, _ in parts)
+        # Xun Li let Claude modify (2026-12-22): the idle mass that stays (match first: idle minus repositioned).
+        mu_idle = sum(self.share[k] * ((1 - matched) * m_av - m_rep) for k, b, _, m_rep, m_av, _ in parts)
         return None, None, None, mu_rep, mu_mat, mu_idle, rep_next, mat_next, idle_next, matched, lifted
 
     # Xun Li let Claude modify (2026-12-16): the fleet evaluation, called by hooks A, B and C in the evaluation part of
