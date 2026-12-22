@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Xun Li let Claude modify (2026-12-23): Section 10, the merges into main. -->
+<!-- Xun Li let Claude modify (2026-12-23): a link to the 2026-12-23 log at the end. -->
 <!-- Xun Li let Claude modify (2026-12-23): commit status after PR #2 and PR #3 were merged into main. -->
 <!-- Xun Li let Claude modify (2026-12-22): commit status after a847fd3. -->
 <!-- Xun Li let Claude modify (2026-12-22): new file, the second change log of 2026-12-22: the 8 conditional
@@ -46,7 +46,7 @@
   main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; }
 </style>
 </head>
-<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-22 (2)</a><a href="#commit">Commit status</a><a href="#s-1-summary">1. Summary of every try</a><a href="#s-2-design">2. Designs discussed</a><a href="#s-3-destinations">3. 8 conditional destinations</a><a href="#s-4-local">4. Local sector inputs</a><a href="#s-5-match-first">5. Match first (branch)</a><a href="#s-6-forced">6. Forced one-cell test</a><a href="#s-7-papers">7. Papers: match first</a><a href="#s-8-not-built">8. Discussed, not built</a><a href="#s-9-next">9. Next stage</a><a href="#s-10-merged">10. Merged into main</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-22 (2)</a><a href="#commit">Commit status</a><a href="#s-1-summary">1. Summary of every try</a><a href="#s-2-design">2. Designs discussed</a><a href="#s-3-destinations">3. 8 conditional destinations</a><a href="#s-4-local">4. Local sector inputs</a><a href="#s-5-match-first">5. Match first (branch)</a><a href="#s-6-forced">6. Forced one-cell test</a><a href="#s-7-papers">7. Papers: match first</a><a href="#s-8-not-built">8. Discussed, not built</a><a href="#s-9-next">9. Next stage</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
 
 <h1>Change log 2026-12-22 (2): destinations, local inputs, match first</h1>
 <div class="muted">The second log of 22 December 2026, written the same evening. Before: <a href="change_log_2026-12-22_softmax_reposition.html">change log 2026-12-22 (softmax actions, why repositioning is not learned)</a>, whose Section 7 (discrete destinations) was built here. Every run below: the morning test, 06:00–10:00 (12 steps of 20 min), 750 vehicles (38 shuttles, 481 cars, 231 scooters), λ<sub>E</sub> 0.5, coverage off, battery barrier on, 100 epochs, evaluated once on the test dates with the vehicle trace; the evaluation's own noise is about 0.5 SR point.</div>
@@ -58,7 +58,6 @@
   <tr><td>Local sector inputs (Section 4): <code>3e38133</code></td><td><span class="tag cmt">committed</span> on <code>fleet-ratio-mix</code> (in main via PR #3)</td></tr>
   <tr><td>Match first (Section 5): <code>dcf3342</code>, <code>d535ddb</code></td><td><span class="tag br">committed on branch <code>reposition-after-matching</code></span> (from <code>3e38133</code>; not merged, not pushed)</td></tr>
   <tr><td>This change log, the list page, the earlier 12-22 log's status</td><td><span class="tag cmt">committed</span> in <code>a847fd3</code> on <code>fleet-ratio-mix</code> (in main via PR #3)</td></tr>
-  <tr><td>Section 10 and the status updates in every change log</td><td><span class="tag br">committed on branch <code>docs-status-after-merge</code></span>, pull request to <code>main</code></td></tr>
   <tr><td>Three-level factoring, separate destination network, hexagons, charging after matching, destinations within 2 km (Sections 8, 9)</td><td>not built</td></tr>
   <tr><td>Probe and check scripts, configs, training and evaluation results, trajectory viewers</td><td>kept local (scratch scripts; git-ignored results folders)</td></tr>
 </table></div>
@@ -165,17 +164,7 @@
 <h2 id="s-9-next">9. Next stage</h2>
 <p>Longer moves: destinations within 2 km (36 cells, matching the 2 km sector inputs) or within each type's reach; the conditional structure, the sector inputs and match first carry over, only the destination tables and the number of q outputs grow. First check, as in Section 6, that forced moves of that length pay in the training model.</p>
 
-<h2 id="s-10-merged">10. Merged into main</h2>
-<p>Late on 2026-12-22 (times in Melbourne):</p>
-<table>
-  <tr><th>Time</th><th>What</th><th>Result</th></tr>
-  <tr><td>23:44–23:45</td><td>This log committed on <code>fleet-ratio-mix</code> (<code>a847fd3</code>, <code>7e3496c</code>); all change logs copied onto local <code>main</code> (<code>f7cf352</code>) and <code>fleet-ratio-mix</code> merged into local <code>main</code> (<code>de72970</code>)</td><td>undone at the user's request: no merges on the local machine; merges happen on GitHub</td></tr>
-  <tr><td>23:54</td><td>Pull request #2 (<code>fleet-ratio-mix</code>) merged on GitHub (<code>bb1e078</code>)</td><td>it held only what had been pushed: commits up to <code>3607974</code> (2026-12-18)</td></tr>
-  <tr><td>23:55</td><td>Local <code>main</code> reset to GitHub's <code>main</code> (<code>bb1e078</code>); <code>fleet-ratio-mix</code> pushed: 27 commits, <code>3607974</code> → <code>7e3496c</code></td><td>the work of 2026-12-19 to 2026-12-22 and the change logs on GitHub</td></tr>
-  <tr><td>23:57</td><td>Pull request #3 (<code>fleet-ratio-mix</code> → <code>main</code>) opened and merged on GitHub (<code>fd7bc78</code>); local <code>main</code> fast-forwarded</td><td>all code of Sections 3 and 4 and all change logs in <code>main</code></td></tr>
-  <tr><td>—</td><td>Branch <code>reposition-after-matching</code> (match first, Section 5)</td><td>kept local: not pushed, not merged (the user's decision)</td></tr>
-</table>
-<p>From now on: change logs go on <code>main</code>; code goes on a branch, is pushed, and is merged on GitHub; no local merges. The status boxes of every change log were updated to "in main via PR #3" (or PR #2) on 2026-12-23.</p>
+<p>The merges into main and the work after them: <a href="change_log_2026-12-23_merges_two_km_test.html">change log 2026-12-23</a>.</p>
 </main></div>
 <script>
 // Xun Li let Claude modify (2026-12-22): highlight the section in view in the left nav.
