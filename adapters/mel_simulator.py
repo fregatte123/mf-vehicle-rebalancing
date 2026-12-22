@@ -942,7 +942,7 @@ class MelOptimalTransport(OptimalTransport):
         return matched
 
 
-# Xun Li let Claude modify (2026-12-22): new class, so the reposition logit can skip the tanh.
+# Xun Li let Claude modify (2026-12-22): new class, so the logits can skip the tanh.
 class KeepInputTanh(nn.Tanh):
     """The paper's last tanh; it also keeps its input, the network's values before tanh."""
 
@@ -954,9 +954,9 @@ class KeepInputTanh(nn.Tanh):
 class MelFleetPolicy(MFPolicy):
     """The paper's MFPolicy for the three-population fleet; its network and forward are kept. Changes: each row's state
     also holds the vehicle type (one-hot), its battery level and the share of a full battery needed to reach its
-    nearest site (Xun Li let Claude modify (2026-12-19)); one more output, go-swap (no longer used: go-charge comes
-    from charge_threshold, Xun Li let Claude modify (2026-12-21); stay, reposition and go-charge are one softmax, see
-    action_shares, Xun Li let Claude modify (2026-12-22));
+    nearest site (Xun Li let Claude modify (2026-12-19)); its outputs are 8 destination logits q and the reposition
+    logit r, before tanh (Xun Li let Claude modify (2026-12-22): was move x, move y, go-swap and p; go-charge comes
+    from charge_threshold; see action_shares);
     and mu (all layers) with the demand enters through one linear layer computed once per step. The
     first layer is then W_s s + W_e (E [mu; demand]), the same functions as the paper's W [s; mu; demand], but cheap
     for 8 x 625 rows."""
@@ -966,7 +966,8 @@ class MelFleetPolicy(MFPolicy):
         super().__init__(state_dim, num_cells, action_dim, hidden_dims, state_space, action_space, non_stationary, device)
         f = MelFleetModel.current
         h = hidden_dims[0]
-        self.action_dim = action_dim + 1                 # move x, move y, go-swap; the next output is p (reposition)
+        # Xun Li let Claude modify (2026-12-22): the destination logits q; the next output is r (was move x, y, go-swap).
+        self.action_dim = len(f.destination_offsets)
         self.encoder = nn.Linear(f.mu_dim + num_cells, h, bias=False)
         # Xun Li let Claude modify (2026-12-19): + 2, battery level and site share; older checkpoints no longer load.
         self.model[0] = nn.Linear(state_dim + len(f.names) + 2 + h + (1 if non_stationary else 0), h)
@@ -977,28 +978,26 @@ class MelFleetPolicy(MFPolicy):
         # the range), learned with the network and started at charge_at.
         self.charge_threshold = nn.Parameter(torch.full((len(f.names), f.num_steps), float(f.charge_at)))
 
-    # Xun Li let Claude modify (2026-12-22): new method, the go and reposition outputs start at set values.
+    # Xun Li let Claude modify (2026-12-22): new method, the outputs start at set values.
     def reset_weights(self):
-        """The paper's reset, then the go output (unused) starts at 0 and the reposition output at
-        fleet.reposition_start, in every cell (zero weights, set bias)."""
+        """The paper's reset, then in every cell the destinations start equal (q = 0) and the reposition logit at
+        logit(fleet.reposition_start) (zero weights, set bias)."""
         super().reset_weights()
         output = self.model[-2]
-        if output.out_features == 4:                     # once __init__ has set the fleet's output layer
+        if output.out_features == self.action_dim + 1:   # once __init__ has set the fleet's output layer
             f = MelFleetModel.current
             start_logit = np.log(f.reposition_start / (1 - f.reposition_start))
             with torch.no_grad():
-                output.weight[2:].zero_()
-                output.bias[2] = 0.0
-                output.bias[3] = float(start_logit)      # Xun Li let Claude modify (2026-12-22): the logit itself
+                output.weight.zero_()                    # Xun Li let Claude modify (2026-12-22): all outputs
+                output.bias.zero_()
+                output.bias[-1] = float(start_logit)
 
     def forward(self, states, mu, demand, exploration=None, step=None):
         z = self.encoder(torch.cat([mu, demand], 1))     # the fleet and the demand, once per step
-        actions = super().forward(states, z, demand[:, :0], exploration, step)
-        if MelFleetModel.current.policy_charges:
-            # Xun Li let Claude modify (2026-12-22): column 3 = the reposition value before tanh (its logit), with
-            # no exploration noise; with charging: rule it stays the paper's p.
-            actions = torch.cat([actions[:, :3], self.model[-1].before_tanh[:, 3:]], 1)
-        return actions
+        super().forward(states, z, demand[:, :0], exploration, step)
+        # Xun Li let Claude modify (2026-12-22): the logits q_1..q_8 and r, before tanh, with no exploration noise
+        # (was: move x, y, go-swap and p, with p's logit with charging: policy).
+        return self.model[-1].before_tanh
 
 
 # Xun Li let Claude modify (2026-12-18): new function, the config for --fleet_ratio, --fleet_mix and --checkpoint.
