@@ -404,8 +404,12 @@ class MelFleetModel:
 
     # Xun Li let Claude modify (2026-12-22): new method (replaces go_share), one softmax over stay, reposition and
     # go-charge.
+    # Xun Li let Claude modify (2026-12-23): three levels in the order of the step (match first): go-charge before the
+    # matching, then stay or move for the idle, then where to (was one softmax over stay, reposition and go-charge).
     def action_shares(self, policy, k, t, level, actions, can_charge, on_map):
-        """Shares of stay, go-charge and each destination. (stay, reposition, go-charge) = softmax(s, r, go logit);
+        """Shares of stay, go-charge and each destination. Xun Li let Claude modify (2026-12-23): three levels:
+        P(go) = sigmoid(go logit); P(move | not charging) = sigmoid(r - s); P(j | move) = softmax(q); so
+        p_stay = (1 - P(go)) (1 - P(move)) and p_to[:, j] = (1 - P(go)) P(move) P(j | move).
         Xun Li let Claude modify (2026-12-23): s = the stay logit, a network output (actions[:, -2]; was fixed at 0);
         r = the reposition logit (actions[:, -1], see MelFleetPolicy.forward); go logit = (bar - battery level) /
         threshold_width, the bar = the type's threshold at window step t (learned, kept in [0, charge_to]), the level
@@ -420,13 +424,15 @@ class MelFleetModel:
         go_logit = ((bar - level) / self.threshold_width).expand_as(rep_logit)   # one per row, as rep_logit
         go_logit = torch.where(torch.as_tensor(can_charge, device=go_logit.device), go_logit,
                                torch.full_like(go_logit, -torch.inf))
-        # Xun Li let Claude modify (2026-12-23): the stay logit from the network (was torch.zeros_like(rep_logit)).
-        logits = torch.stack([stay_logit, rep_logit, go_logit], 1)
-        p_stay, p_rep, p_go = torch.softmax(logits, 1).unbind(1)
+        # Xun Li let Claude modify (2026-12-23): three levels (was p_stay, p_rep, p_go = softmax(s, r, go logit)).
+        p_go = torch.sigmoid(go_logit)                  # level 1, before the matching (0 where it cannot charge)
+        p_move = torch.sigmoid(rep_logit - stay_logit)  # level 2, an idle vehicle moves (after the matching)
+        p_stay = (1 - p_go) * (1 - p_move)
         # Xun Li let Claude modify (2026-12-22): where to go, given reposition; off-map destinations get no share.
         # Xun Li let Claude modify (2026-12-23): q is all but the last two outputs (was all but the last).
         destination_logits = actions[:, :-2].masked_fill(~on_map, -torch.inf)
-        p_to = p_rep.unsqueeze(1) * torch.softmax(destination_logits, 1)
+        # Xun Li let Claude modify (2026-12-23): level 3 (was p_rep.unsqueeze(1) * softmax).
+        p_to = ((1 - p_go) * p_move).unsqueeze(1) * torch.softmax(destination_logits, 1)
         return p_stay, p_go, p_to
 
     @staticmethod
