@@ -397,20 +397,26 @@ class MelFleetModel:
 
     # Xun Li let Claude modify (2026-12-22): new method (replaces go_share), one softmax over stay, reposition and
     # go-charge.
-    def action_shares(self, policy, k, t, level, actions, can_charge):
-        """Shares of stay, reposition and go-charge = softmax(0, rep logit, go logit). Rep logit = the network's
-        reposition value before tanh (actions[:, 3], see MelFleetPolicy.forward). Go logit = (bar - battery level) /
-        threshold_width, the bar = the type's threshold at window step t (learned, kept in [0, charge_to]); the
-        level a share of the range; go-charge is masked where can_charge is False."""
+    def action_shares(self, policy, k, t, level, actions, can_charge, on_map):
+        """Shares of stay, go-charge and each destination. (stay, reposition, go-charge) = softmax(0, r, go logit);
+        r = the reposition logit (actions[:, -1], see MelFleetPolicy.forward); go logit = (bar - battery level) /
+        threshold_width, the bar = the type's threshold at window step t (learned, kept in [0, charge_to]), the level
+        a share of the range, masked where can_charge is False (also with charging: rule, whose rule sends first).
+        Xun Li let Claude modify (2026-12-22): the destination shares p_to[:, j] = P(reposition) x P(j | reposition),
+        P(j | reposition) = softmax(q) over the destinations on the map (on_map, one row per row of actions)."""
         with torch.no_grad():
             policy.charge_threshold.clamp_(0.0, self.charge_to)
-        rep_logit = actions[:, 3]                       # Xun Li let Claude modify (2026-12-22): was 4 tanh(z)
+        rep_logit = actions[:, -1]                      # Xun Li let Claude modify (2026-12-22): r is the last output
         bar = policy.charge_threshold[k, t]             # Xun Li let Claude modify (2026-12-22): no bar correction
         go_logit = ((bar - level) / self.threshold_width).expand_as(rep_logit)   # one per row, as rep_logit
         go_logit = torch.where(torch.as_tensor(can_charge, device=go_logit.device), go_logit,
                                torch.full_like(go_logit, -torch.inf))
         logits = torch.stack([torch.zeros_like(rep_logit), rep_logit, go_logit], 1)
-        return torch.softmax(logits, 1).unbind(1)       # stay, reposition, go-charge
+        p_stay, p_rep, p_go = torch.softmax(logits, 1).unbind(1)
+        # Xun Li let Claude modify (2026-12-22): where to go, given reposition; off-map destinations get no share.
+        destination_logits = actions[:, :-1].masked_fill(~on_map, -torch.inf)
+        p_to = p_rep.unsqueeze(1) * torch.softmax(destination_logits, 1)
+        return p_stay, p_go, p_to
 
     @staticmethod
     def barrier(x, flat):
