@@ -83,7 +83,8 @@ fleet:                  # fleet training, no pooling (one rider per trip); the m
   charge_to: 0.8         # a plug-in charge stops at 80% (fast charging slows above it)
   trips_per_step: 2     # n_k, trips a vehicle can make in one 20-min step
   # Xun Li let Claude modify (2026-12-21): lambda_E, the weight of E = 1 - km with a rider / all km (2026-12-20).
-  objective: {lambda_E: 0.5}
+  # Xun Li let Claude modify (2026-12-23): 0, the empty-km penalty off so it does not affect the experiments; was 0.5.
+  objective: {lambda_E: 0}
   # Xun Li let Claude modify (2026-12-21): coverage off for the charging test (decided 2026-12-20); was weight: 1.
   coverage: {kappa: 1, eta: 0.25, margin: 0.05, weight: 0}   # seat coverage g_t >= 1 - eta, barrier flat past the margin
   # Xun Li let Claude modify (2026-12-21): epsilon 1% of the fleet stranded (2026-12-20); was 5% at the reserve band.
