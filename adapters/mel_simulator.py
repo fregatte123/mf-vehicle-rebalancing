@@ -675,9 +675,10 @@ class MelFleetModel:
 
     def eval_policy(self, env, step, policy):
         """Hook A: the policy the paper's step calls. A MelFleetPolicy gets each vehicle's position, type and battery
-        layer, and mu per layer counted from the vehicles in service; its move is scaled to the vehicle's maximum
-        distance and its go-swap is drawn here. Another policy (no rebalancing) is used as it is and never sends a scooter
-        to swap; the hard rule still does."""
+        layer, and mu per layer counted from the vehicles in service; one draw per vehicle picks go-charge, a
+        destination or stay, and its move is the destination's cell offset (Xun Li let Claude modify (2026-12-22): was
+        the move scaled to the vehicle's maximum distance). Another policy (no rebalancing) is used as it is and never
+        sends a scooter to swap; the hard rule still does."""
         n_veh = env.ra_states.shape[0]
         if step == 0:                                    # a new day: types in blocks, full batteries, nothing pending
             self.kind = np.repeat(np.arange(len(self.names)), self.L.astype(int))
@@ -713,25 +714,25 @@ class MelFleetModel:
             # Xun Li let Claude modify (2026-12-18): x demand_scale, requests / this fleet's L (--fleet_ratio).
             a = policy(torch.cat([states, onehot, level, site_share], 1), mu_in, demand * fleet.demand_scale, exploration,
                        None if step_ is None else fleet.first_step + step_)   # Xun Li let Claude modify (2026-12-19)
-            move = a[:, :2] / torch.clamp(a[:, :2].norm(dim=1, keepdim=True), min=1.0)
-            move = move * torch.tensor(fleet.reach[fleet.kind], dtype=torch.float32, device=dev).reshape(-1, 1)
             # Xun Li let Claude modify (2026-12-18): x policy_charges (charging: rule, the policy sends nobody).
-            # Xun Li let Claude modify (2026-12-22): the softmax shares with each vehicle's own battery (was: go
-            # from 1b, then p).
+            # Xun Li let Claude modify (2026-12-22): the shares with each vehicle's own battery and cell: go-charge
+            # (masked with charging: rule, whose rule sends in before_matching), each destination, stay.
             share = torch.tensor(fleet.soc / np.where(fleet.range > 0, fleet.range, 1)[fleet.kind], dtype=torch.float32,
                                  device=dev)
-            p_stay, p_rep, p_go = fleet.action_shares(policy, torch.from_numpy(fleet.kind).to(dev), step, share, a,
-                                                      torch.from_numpy(layer >= 0).to(dev))
-            # Xun Li let Claude modify (2026-12-22): one draw per vehicle: go-charge, reposition or stay
-            if fleet.policy_charges:
-                draw = np.random.random(n_veh)
-                go_share, rep_share = p_go.detach().cpu().numpy(), p_rep.detach().cpu().numpy()
-                fleet.swap_draw = draw < go_share                                  # go-charge
-                reposition = (go_share <= draw) & (draw < go_share + rep_share)    # reposition
-                rep_flag = torch.from_numpy(reposition.astype(np.float32)).to(dev)  # 1 = reposition, 0 = not
-            else:
-                fleet.swap_draw = np.zeros(n_veh, bool)                            # charging: rule, the rule sends
-                rep_flag = a[:, 3].detach()                                        # the paper's p
+            can_charge = torch.from_numpy((layer >= 0) & fleet.policy_charges).to(dev)
+            on_map = torch.from_numpy(fleet.destination_on_map[cells]).to(dev)
+            p_stay, p_go, p_to = fleet.action_shares(policy, torch.from_numpy(fleet.kind).to(dev), step, share, a,
+                                                     can_charge, on_map)
+            # Xun Li let Claude modify (2026-12-22): one draw per vehicle: go-charge, then destination 1..8, then stay
+            draw = np.random.random(n_veh)
+            go_share = p_go.detach().cpu().numpy()
+            edges = go_share[:, None] + np.cumsum(p_to.detach().cpu().numpy(), 1)   # where each destination ends
+            fleet.swap_draw = draw < go_share                                      # go-charge
+            reposition = (go_share <= draw) & (draw < edges[:, -1])                # one of the destinations
+            destination = np.minimum((draw[:, None] >= edges).sum(1), edges.shape[1] - 1)
+            move = np.where(reposition[:, None], fleet.destination_offsets[destination] / fleet.G, 0.0)
+            move = torch.tensor(move, dtype=torch.float32, device=dev)             # the destination's cell offset
+            rep_flag = torch.from_numpy(reposition.astype(np.float32)).to(dev)     # 1 = reposition, 0 = not
             return torch.cat([move, rep_flag.reshape(-1, 1)], 1)   # the paper's format
 
         return act
