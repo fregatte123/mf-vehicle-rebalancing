@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-23): statuses after PR #2 and PR #3 were merged into main. -->
 <!-- Xun Li let Claude modify (2026-12-22): the second 12-22 log added (committed a847fd3); the first one's destinations now built. -->
 <!-- Xun Li let Claude modify (2026-12-22): the 12-22 log added. -->
 <!-- Xun Li let Claude modify (2026-12-21): statuses after the docs commit; the objective built, then reverted. -->
@@ -42,29 +43,29 @@
 </div>
 <script>
 // Each change log: file, date, short title, summary (shown on hover), commit status of its parts (cmt = committed,
-// pr = committed but not in main, unc = not committed, nb = not built, ups = upstream), as checked on 2026-12-21; each log's own commit-status box is the reference.
+// pr = committed but not in main, unc = not committed, nb = not built, ups = upstream), as checked on 2026-12-23; each log's own commit-status box is the reference.
 const LOGS = [
   {file: 'change_log_2026-12-22_destinations_match_first.html', date: '12-22 (2)', title: 'Destinations, match first',
    summary: '8 conditional destinations, local sector inputs and match first (on a branch): none learned to reposition; a forced test shows one-cell moves do not pay in the training model; papers on match first.',
-   status: [['destinations, local inputs', 'pr', 'committed 94d097b..3e38133, not pushed'], ['match first', 'pr', 'committed on branch reposition-after-matching, not merged'], ['three levels, longer moves', 'nb', 'not built'], ['log', 'pr', 'committed a847fd3, not pushed']]},
+   status: [['destinations, local inputs', 'cmt', 'committed 94d097b..3e38133, in main via PR #3'], ['match first', 'pr', 'committed on branch reposition-after-matching, not merged'], ['three levels, longer moves', 'nb', 'not built'], ['log', 'cmt', 'committed a847fd3, in main via PR #3']]},
   {file: 'change_log_2026-12-22_softmax_reposition.html', date: '12-22', title: 'Softmax actions, repositioning',
    summary: 'Stay, reposition and go-charge in one softmax (reposition logit before tanh, one draw per vehicle in evaluation); tests of λ, short start, entropy and bar correction; why repositioning is not learned; how related papers define the actions.',
-   status: [['code', 'pr', 'committed ca4295f, not pushed'], ['short start, entropy, bar correction', 'nb', 'built and tested, then removed'], ['discrete destinations', 'pr', 'built later: 94d097b..3b7f78f, not pushed'], ['log', 'pr', 'committed with the docs, not pushed']]},
+   status: [['code', 'cmt', 'committed ca4295f, in main via PR #3'], ['short start, entropy, bar correction', 'nb', 'built and tested, then removed'], ['discrete destinations', 'cmt', 'built later: 94d097b..3b7f78f, in main via PR #3'], ['log', 'cmt', 'committed with the docs, in main via PR #3']]},
   {file: 'change_log_2026-12-21_readable_names_commit.html', date: '12-21', title: 'Readable names, commit',
    summary: 'Readable names and short comments in the new code; commit 03a4b82; change-log status; morning training at 0.25 and the trajectory viewer.',
-   status: [['code', 'pr', 'committed 03a4b82, not pushed'], ['objective build', 'nb', 'built in d94d434, then reverted'], ['log', 'pr', 'committed with the docs, not pushed']]},
+   status: [['code', 'cmt', 'committed 03a4b82, in main via PR #3'], ['objective build', 'nb', 'built in d94d434, then reverted'], ['log', 'cmt', 'committed with the docs, in main via PR #3']]},
   {file: 'change_log_2026-12-20_objective_battery.html', date: '12-20', title: 'Objective and battery',
    summary: 'Why the policy sent every vehicle to charge; new objective J = SR − λE; stranded vehicles with a sloped barrier, no per-step checks.',
-   status: [['code', 'nb', 'built in d94d434, then reverted'], ['log', 'pr', 'committed with the docs, not pushed']]},
+   status: [['code', 'cmt', 'rebuilt 0399163..fab9f15, in main via PR #3'], ['log', 'cmt', 'committed with the docs, in main via PR #3']]},
   {file: 'change_log_2026-12-19_charging_sites_groups_window.html', date: '12-19', title: 'Charging sites, groups, window',
    summary: 'Charging sites per type, go-charge decided each step, charger distance as input, policy groups, time_window, init_battery, measured scenario.',
-   status: [['code', 'pr', 'committed 03a4b82, not pushed'], ['configs, site files', 'pr', 'committed 03a4b82, not pushed'], ['design doc 4e', 'pr', 'committed with the docs, not pushed'], ['AV selection docs', 'pr', 'committed 2892545, not pushed']]},
+   status: [['code', 'cmt', 'committed 03a4b82, in main via PR #3'], ['configs, site files', 'cmt', 'committed 03a4b82, in main via PR #3'], ['design doc 4e', 'cmt', 'committed with the docs, in main via PR #3'], ['AV selection docs', 'cmt', 'committed 2892545, in main via PR #3']]},
   {file: 'change_log_2026-12-18_battery_charging_every_type.html', date: '12-18', title: 'Battery for every type',
    summary: 'Every type has a battery; bands per type; charging rule | policy; charge countdown; trip and move checks.',
-   status: [['code', 'pr', 'committed 03a4b82, not pushed'], ['configs', 'pr', 'committed 03a4b82, not pushed'], ['design doc 4c, 4d', 'pr', 'committed 2892545, not pushed']]},
+   status: [['code', 'cmt', 'committed 03a4b82, in main via PR #3'], ['configs', 'cmt', 'committed 03a4b82, in main via PR #3'], ['design doc 4c, 4d', 'cmt', 'committed 2892545, in main via PR #3']]},
   {file: 'change_log_2026-12-18_fleet_ratio_training_speed.html', date: '12-18', title: 'Fleet ratio, faster training',
    summary: 'Committed: one-product spreading and HiGHS matching (in main via PR #1); --fleet_ratio / --fleet_mix / --checkpoint, traceable configs, pickup padding fix, fleet-ratio configs, design-doc gaps and charging scenarios (PR #2).',
-   status: [['3e300ce, 63df554', 'cmt', 'committed, in main'], ['32cc22c … 3607974', 'pr', 'committed, pushed, PR #2 open']]},
+   status: [['3e300ce, 63df554', 'cmt', 'committed, in main'], ['32cc22c … 3607974', 'cmt', 'in main (PR #2)']]},
   {file: 'change_log_2026-12-16_three_population_fleet.html', date: '12-16', title: 'Three-population fleet',
    summary: 'Design doc; fleet training (MelFleetModel, MelFleetPolicy) and evaluation hooks; dataset destinations; fleet configs; notebook Section 17. Nothing is dated 12-17.',
    status: [['71f6805, 039b1b2', 'cmt', 'committed, in main (PR #1)']]},

@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-23): commit status after PR #2 and PR #3 were merged into main. -->
 <!-- Xun Li let Claude modify (2026-12-21): commit status: this log and design doc Section 4e committed with the docs. -->
 <!-- Xun Li let Claude modify (2026-12-21): commit status: the code and configs are committed in 03a4b82 (not pushed); names renamed for readability. -->
 <!-- Xun Li let Claude modify (2026-12-20): left contents nav (section links, the section in view highlighted, a link to all change logs). -->
@@ -47,16 +48,16 @@
 <h1>Change log 2026-12-19: charging sites, policy groups, time window</h1>
 <div class="muted">Changes made on 19 December 2026. Before: <a href="change_log_2026-12-18_battery_charging_every_type.html">change log 2026-12-18</a>; after: <a href="change_log_2026-12-20_objective_battery.html">change log 2026-12-20</a>. Design: <a href="heterogeneous_fleet_design.html">design doc</a> Sections 3a and 4e; evidence: <a href="av_type_selection.html">AV type selection</a>.</div>
 
-<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-21, after <code>03a4b82</code>):
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-23, after PR #2 and PR #3 were merged):
 <table>
   <tr><th>Part</th><th>Committed?</th></tr>
-  <tr><td>Code: <code>adapters/mel_simulator.py</code> (every block tagged 2026-12-19)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
-  <tr><td>Configs: the three fleet configs (measured scenario, <code>charge_sites</code>, <code>policy_groups</code>)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
-  <tr><td>Charging-site files <code>configs/charging_sites/melbourne_car.csv</code>, <code>melbourne_shuttle.csv</code></td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
-  <tr><td>Design doc: Section 4e, pointers in 3a and 12.1</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
-  <tr><td>Docs of this day: <code>av_type_selection.html</code>, <code>charging_sites_map.html</code>, design doc Section 3a</td><td><span class="tag cmt">committed</span> in <code>2892545</code> (not pushed yet)</td></tr>
+  <tr><td>Code: <code>adapters/mel_simulator.py</code> (every block tagged 2026-12-19)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (in main via PR #3)</td></tr>
+  <tr><td>Configs: the three fleet configs (measured scenario, <code>charge_sites</code>, <code>policy_groups</code>)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (in main via PR #3)</td></tr>
+  <tr><td>Charging-site files <code>configs/charging_sites/melbourne_car.csv</code>, <code>melbourne_shuttle.csv</code></td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (in main via PR #3)</td></tr>
+  <tr><td>Design doc: Section 4e, pointers in 3a and 12.1</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (in main via PR #3)</td></tr>
+  <tr><td>Docs of this day: <code>av_type_selection.html</code>, <code>charging_sites_map.html</code>, design doc Section 3a</td><td><span class="tag cmt">committed</span> in <code>2892545</code> (in main via PR #3)</td></tr>
   <tr><td>Evidence copies <code>docs/evidence/</code></td><td>kept local (git-ignored)</td></tr>
-  <tr><td>This change log</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+  <tr><td>This change log</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (in main via PR #3)</td></tr>
 </table></div>
 <div class="note">Every changed code block is tagged <code>Xun Li let Claude modify (2026-12-19)</code>. Nothing in <code>safe_mf/</code> changed. Older policy checkpoints no longer load (the first layer has one more input).</div>
 
@@ -112,7 +113,7 @@
 
 <h2 id="s-4-docs-of-this-day">4. Docs of this day</h2>
 <ul>
-  <li>Design doc Section 4e (charging per type, go-charge each step, the charger-distance input, policy groups), pointers in 3a and 12.1 <span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet).</li>
+  <li>Design doc Section 4e (charging per type, go-charge each step, the charger-distance input, policy groups), pointers in 3a and 12.1 <span class="tag cmt">committed</span> with the docs on 2026-12-21 (in main via PR #3).</li>
   <li><code>av_type_selection.html</code>, <code>charging_sites_map.html</code>, design doc Section 3a <span class="tag cmt">committed</span> in <code>2892545</code>.</li>
 </ul>
 
