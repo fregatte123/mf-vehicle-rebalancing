@@ -224,6 +224,15 @@ class MelFleetModel:
         c = (np.arange(G) + 0.5) / G
         centres = np.array([(a, b) for a in c for b in c])               # cell index = x_idx * G + y_idx
         self.cell_km = torch.tensor(cdist(centres, centres) * self.side_km, dtype=torch.float32)
+        # Xun Li let Claude modify (2026-12-22): the 8 neighbouring cells a vehicle can reposition to; per cell, each
+        # destination's cell index (unused off the map) and whether it is on the map; the km to each destination.
+        self.destination_offsets = np.array([(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)])
+        cell_x, cell_y = np.divmod(np.arange(n), G)                     # cell index = x_idx * G + y_idx
+        destination_x = cell_x[:, None] + self.destination_offsets[:, 0]
+        destination_y = cell_y[:, None] + self.destination_offsets[:, 1]
+        self.destination_on_map = (destination_x >= 0) & (destination_x < G) & (destination_y >= 0) & (destination_y < G)
+        self.destination_cell = np.clip(destination_x, 0, G - 1) * G + np.clip(destination_y, 0, G - 1)
+        self.destination_km = np.hypot(*self.destination_offsets.T) * self.side_km / G   # 0.56 or 0.79 km
         # Xun Li let Claude modify (2026-12-19): each type's sites (charge_sites CSV, else the rail stations) and, per
         # cell, its nearest site: position, km, the whole trip there (to_nearest_site), one step towards it (one_step_*).
         self.to_nearest_site, self.nearest_site_km_t, self.nearest_site_xy, self.nearest_site_km = {}, {}, {}, {}
