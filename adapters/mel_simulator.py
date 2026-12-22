@@ -226,13 +226,17 @@ class MelFleetModel:
         self.cell_km = torch.tensor(cdist(centres, centres) * self.side_km, dtype=torch.float32)
         # Xun Li let Claude modify (2026-12-22): the 8 neighbouring cells a vehicle can reposition to; per cell, each
         # destination's cell index (unused off the map) and whether it is on the map; the km to each destination.
-        self.destination_offsets = np.array([(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)])
+        # Xun Li let Claude modify (2026-12-23): every cell whose centre is within 2 km (36 cells), was the 8 neighbours.
+        max_reposition_km, cell_side_km = 2.0, self.side_km / G
+        self.destination_offsets = np.array([(dx, dy) for dx in range(-4, 5) for dy in range(-4, 5)
+                                             if 0 < np.hypot(dx, dy) * cell_side_km <= max_reposition_km])
         cell_x, cell_y = np.divmod(np.arange(n), G)                     # cell index = x_idx * G + y_idx
         destination_x = cell_x[:, None] + self.destination_offsets[:, 0]
         destination_y = cell_y[:, None] + self.destination_offsets[:, 1]
         self.destination_on_map = (destination_x >= 0) & (destination_x < G) & (destination_y >= 0) & (destination_y < G)
         self.destination_cell = np.clip(destination_x, 0, G - 1) * G + np.clip(destination_y, 0, G - 1)
-        self.destination_km = np.hypot(*self.destination_offsets.T) * self.side_km / G   # 0.56 or 0.79 km
+        # Xun Li let Claude modify (2026-12-23): 0.56 to 1.76 km (was 0.56 or 0.79 km).
+        self.destination_km = np.hypot(*self.destination_offsets.T) * self.side_km / G
         # Xun Li let Claude modify (2026-12-19): each type's sites (charge_sites CSV, else the rail stations) and, per
         # cell, its nearest site: position, km, the whole trip there (to_nearest_site), one step towards it (one_step_*).
         self.to_nearest_site, self.nearest_site_km_t, self.nearest_site_xy, self.nearest_site_km = {}, {}, {}, {}
@@ -396,9 +400,10 @@ class MelFleetModel:
         return (p0.T @ (mu.reshape(-1, 1) * p1)).reshape(1, -1)
 
     # Xun Li let Claude modify (2026-12-22): new method, the repositioned mass into its destination cells.
+    # Xun Li let Claude modify (2026-12-23): (cells, destinations), was (cells, 8).
     def arrive(self, m_to):
-        """m_to (cells, 8), the mass each cell sends to each destination -> (1, cells), the mass arriving in each
-        cell, before the movement noise (spread); off-map destinations carry no mass."""
+        """m_to (cells, destinations), the mass each cell sends to each destination -> (1, cells), the mass arriving
+        in each cell, before the movement noise (spread); off-map destinations carry no mass."""
         arrived = torch.zeros(1, self.G * self.G, device=m_to.device)
         return arrived.index_add(1, self.destination_cell_t, m_to.reshape(1, -1))
 
@@ -510,7 +515,7 @@ class MelFleetModel:
             group = self.group_index[(k, b)]             # Xun Li let Claude modify (2026-12-19): the band's group
             a = actions[group * n:(group + 1) * n]
             mu = self.mu[i]
-            # Xun Li let Claude modify (2026-12-22): stay, go-charge and the 8 destinations (was: a move and p).
+            # Xun Li let Claude modify (2026-12-22): stay, go-charge and the destinations (was: a move and p).
             level = float(self.band_mid_share[k][b]) if b is not None else 0.0
             can_charge = self.policy_charges and b is not None
             p_stay, p_go, p_to = self.action_shares(policy, k, step, level, a, can_charge, self.destination_on_map_t)
@@ -523,7 +528,8 @@ class MelFleetModel:
                 p_swap = rule_sends.float()
                 keep = 1 - p_swap                        # Xun Li let Claude modify (2026-12-22): the rule sends first
             m_swap, m_av = p_swap * mu, keep * p_stay.reshape(1, -1) * mu
-            m_to = (keep * mu).reshape(-1, 1) * p_to     # (cells, 8): the mass sent to each destination
+            # Xun Li let Claude modify (2026-12-23): (cells, destinations), was (cells, 8).
+            m_to = (keep * mu).reshape(-1, 1) * p_to     # (cells, destinations): the mass sent to each destination
             available = available + self.share[k] * m_av
             parts.append((k, b, m_to, m_to.sum(1).reshape(1, -1), m_av, m_swap))   # m_to.sum: repositioned
         # matching: the paper's optimal transport, all types' available vehicles (trips per step each) to the demand
@@ -723,7 +729,7 @@ class MelFleetModel:
             on_map = torch.from_numpy(fleet.destination_on_map[cells]).to(dev)
             p_stay, p_go, p_to = fleet.action_shares(policy, torch.from_numpy(fleet.kind).to(dev), step, share, a,
                                                      can_charge, on_map)
-            # Xun Li let Claude modify (2026-12-22): one draw per vehicle: go-charge, then destination 1..8, then stay
+            # Xun Li let Claude modify (2026-12-22): one draw per vehicle: go-charge, then each destination, then stay
             draw = np.random.random(n_veh)
             go_share = p_go.detach().cpu().numpy()
             edges = go_share[:, None] + np.cumsum(p_to.detach().cpu().numpy(), 1)   # where each destination ends
@@ -979,9 +985,9 @@ class KeepInputTanh(nn.Tanh):
 class MelFleetPolicy(MFPolicy):
     """The paper's MFPolicy for the three-population fleet; its network and forward are kept. Changes: each row's state
     also holds the vehicle type (one-hot), its battery level and the share of a full battery needed to reach its
-    nearest site (Xun Li let Claude modify (2026-12-19)); its outputs are 8 destination logits q and the reposition
+    nearest site (Xun Li let Claude modify (2026-12-19)); its outputs are destination logits q and the reposition
     logit r, before tanh (Xun Li let Claude modify (2026-12-22): was move x, move y, go-swap and p; go-charge comes
-    from charge_threshold; see action_shares);
+    from charge_threshold; see action_shares; Xun Li let Claude modify (2026-12-23): one q per cell within 2 km, was 8);
     and mu (all layers) with the demand enters through one linear layer computed once per step. The
     first layer is then W_s s + W_e (E [mu; demand]), the same functions as the paper's W [s; mu; demand], but cheap
     for 8 x 625 rows."""
