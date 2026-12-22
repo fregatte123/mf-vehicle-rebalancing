@@ -405,7 +405,8 @@ class MelFleetModel:
     # Xun Li let Claude modify (2026-12-22): new method (replaces go_share), one softmax over stay, reposition and
     # go-charge.
     def action_shares(self, policy, k, t, level, actions, can_charge, on_map):
-        """Shares of stay, go-charge and each destination. (stay, reposition, go-charge) = softmax(0, r, go logit);
+        """Shares of stay, go-charge and each destination. (stay, reposition, go-charge) = softmax(s, r, go logit);
+        Xun Li let Claude modify (2026-12-23): s = the stay logit, a network output (actions[:, -2]; was fixed at 0);
         r = the reposition logit (actions[:, -1], see MelFleetPolicy.forward); go logit = (bar - battery level) /
         threshold_width, the bar = the type's threshold at window step t (learned, kept in [0, charge_to]), the level
         a share of the range, masked where can_charge is False (also with charging: rule, whose rule sends first).
@@ -414,14 +415,17 @@ class MelFleetModel:
         with torch.no_grad():
             policy.charge_threshold.clamp_(0.0, self.charge_to)
         rep_logit = actions[:, -1]                      # Xun Li let Claude modify (2026-12-22): r is the last output
+        stay_logit = actions[:, -2]                     # Xun Li let Claude modify (2026-12-23): s, before r
         bar = policy.charge_threshold[k, t]             # Xun Li let Claude modify (2026-12-22): no bar correction
         go_logit = ((bar - level) / self.threshold_width).expand_as(rep_logit)   # one per row, as rep_logit
         go_logit = torch.where(torch.as_tensor(can_charge, device=go_logit.device), go_logit,
                                torch.full_like(go_logit, -torch.inf))
-        logits = torch.stack([torch.zeros_like(rep_logit), rep_logit, go_logit], 1)
+        # Xun Li let Claude modify (2026-12-23): the stay logit from the network (was torch.zeros_like(rep_logit)).
+        logits = torch.stack([stay_logit, rep_logit, go_logit], 1)
         p_stay, p_rep, p_go = torch.softmax(logits, 1).unbind(1)
         # Xun Li let Claude modify (2026-12-22): where to go, given reposition; off-map destinations get no share.
-        destination_logits = actions[:, :-1].masked_fill(~on_map, -torch.inf)
+        # Xun Li let Claude modify (2026-12-23): q is all but the last two outputs (was all but the last).
+        destination_logits = actions[:, :-2].masked_fill(~on_map, -torch.inf)
         p_to = p_rep.unsqueeze(1) * torch.softmax(destination_logits, 1)
         return p_stay, p_go, p_to
 
@@ -497,6 +501,7 @@ class MelFleetModel:
         # Xun Li let Claude modify (2026-12-19): the policy runs only on rows with vehicles (eval mode: rows are
         # independent); empty rows get zeros (Xun Li let Claude modify (2026-12-22): they carry no mass).
         # Xun Li let Claude modify (2026-12-22): the outputs are q_1..q_8 and r (was move x, y, go-swap, p).
+        # Xun Li let Claude modify (2026-12-23): q_1..q_8, s and r.
         all_rows = torch.cat(rows)
         has_vehicles = (torch.cat(group_mass, 1) > 0).reshape(-1)
         live_actions = policy(all_rows[has_vehicles], torch.cat(self.mu_seen_by_policy(self.mu), 1), demand,
@@ -1008,9 +1013,9 @@ class KeepInputTanh(nn.Tanh):
 class MelFleetPolicy(MFPolicy):
     """The paper's MFPolicy for the three-population fleet; its network and forward are kept. Changes: each row's state
     also holds the vehicle type (one-hot), its battery level and the share of a full battery needed to reach its
-    nearest site (Xun Li let Claude modify (2026-12-19)); its outputs are 8 destination logits q and the reposition
-    logit r, before tanh (Xun Li let Claude modify (2026-12-22): was move x, move y, go-swap and p; go-charge comes
-    from charge_threshold; see action_shares);
+    nearest site (Xun Li let Claude modify (2026-12-19)); its outputs are 8 destination logits q, the stay logit s
+    (Xun Li let Claude modify (2026-12-23)) and the reposition logit r, before tanh (Xun Li let Claude modify
+    (2026-12-22): was move x, move y, go-swap and p; go-charge comes from charge_threshold; see action_shares);
     and mu (all layers) with the demand enters through one linear layer computed once per step. The
     first layer is then W_s s + W_e (E [mu; demand]), the same functions as the paper's W [s; mu; demand], but cheap
     for 8 x 625 rows."""
@@ -1025,7 +1030,8 @@ class MelFleetPolicy(MFPolicy):
         self.encoder = nn.Linear(f.mu_dim + num_cells, h, bias=False)
         # Xun Li let Claude modify (2026-12-19): + 2, battery level and site share; older checkpoints no longer load.
         self.model[0] = nn.Linear(state_dim + len(f.names) + 2 + h + (1 if non_stationary else 0), h)
-        self.model[-2] = nn.Linear(hidden_dims[-1], self.action_dim + 1)
+        # Xun Li let Claude modify (2026-12-23): + 2, s and r (was + 1, r); older checkpoints no longer load.
+        self.model[-2] = nn.Linear(hidden_dims[-1], self.action_dim + 2)
         self.model[-1] = KeepInputTanh()                 # Xun Li let Claude modify (2026-12-22)
         self.reset_weights()
         # Xun Li let Claude modify (2026-12-21): 1b, the go-charge threshold per type and window step (share of
@@ -1035,10 +1041,12 @@ class MelFleetPolicy(MFPolicy):
     # Xun Li let Claude modify (2026-12-22): new method, the outputs start at set values.
     def reset_weights(self):
         """The paper's reset, then in every cell the destinations start equal (q = 0) and the reposition logit at
-        logit(fleet.reposition_start) (zero weights, set bias)."""
+        logit(fleet.reposition_start) (zero weights, set bias). Xun Li let Claude modify (2026-12-23): the stay
+        logit s starts at 0, so the start shares are as before."""
         super().reset_weights()
         output = self.model[-2]
-        if output.out_features == self.action_dim + 1:   # once __init__ has set the fleet's output layer
+        # Xun Li let Claude modify (2026-12-23): + 2 (was + 1).
+        if output.out_features == self.action_dim + 2:   # once __init__ has set the fleet's output layer
             f = MelFleetModel.current
             start_logit = np.log(f.reposition_start / (1 - f.reposition_start))
             with torch.no_grad():
@@ -1051,6 +1059,7 @@ class MelFleetPolicy(MFPolicy):
         super().forward(states, z, demand[:, :0], exploration, step)
         # Xun Li let Claude modify (2026-12-22): the logits q_1..q_8 and r, before tanh, with no exploration noise
         # (was: move x, y, go-swap and p, with p's logit with charging: policy).
+        # Xun Li let Claude modify (2026-12-23): q_1..q_8, s and r.
         return self.model[-1].before_tanh
 
 
