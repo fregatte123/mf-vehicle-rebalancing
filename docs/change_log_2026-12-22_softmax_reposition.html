@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-22): new file, change log of 2026-12-22: the softmax over stay, reposition and
+     go-charge (commit ca4295f), the tests around it, why repositioning is not learned, and related papers. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-22: softmax actions, why repositioning is not learned</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .rep { background: #eaeef2; color: #59636e; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+  .f { font-family: "Times New Roman", serif; font-size: 16px; padding: 6px 14px; background: var(--bg); border-radius: 6px; margin: 8px 0; }
+
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; } pre { white-space: pre-wrap; }
+</style>
+</head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-22</a><a href="#commit">Commit status</a><a href="#s-0-earlier-commits">0. Commits of 2026-12-21 after its log</a><a href="#s-1-softmax">1. One softmax: stay, reposition, go-charge</a><a href="#s-2-one-draw">2. Evaluation: one draw per vehicle</a><a href="#s-3-tested-and-dropped">3. Tested and dropped</a><a href="#s-4-morning-results">4. Morning results</a><a href="#s-5-why-no-repositioning">5. Why repositioning is not learned</a><a href="#s-6-papers">6. How related papers define the actions</a><a href="#s-7-next">7. Next: discrete destinations</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-22: softmax actions, why repositioning is not learned</h1>
+<div class="muted">Changes made on 22 December 2026. Before: <a href="change_log_2026-12-21_readable_names_commit.html">change log 2026-12-21</a>; the 2026-12-20 design (<a href="change_log_2026-12-20_objective_battery.html">change log 2026-12-20</a>) was rebuilt step by step late on 2026-12-21 (Section 0).</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-22):
+<table>
+  <tr><th>Part</th><th>Committed?</th></tr>
+  <tr><td>Code: <code>adapters/mel_simulator.py</code> (Sections 1 and 2)</td><td><span class="tag cmt">committed</span> in <code>ca4295f</code> (not pushed yet)</td></tr>
+  <tr><td>Configs</td><td>none changed (the test configs are scratch files, not committed)</td></tr>
+  <tr><td>Change logs (this one and the list page)</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-22 (not pushed yet)</td></tr>
+  <tr><td>Entropy bonus, bar correction, short start (Section 3)</td><td><span class="tag rep">built and tested, then removed</span> (not in the code)</td></tr>
+  <tr><td>Probe and analysis scripts (Section 5), training and evaluation results, trajectory viewers</td><td>kept local (scratch scripts; git-ignored results folders)</td></tr>
+  <tr><td>Discrete destinations (Section 7)</td><td>not built</td></tr>
+</table></div>
+
+<h2 id="s-0-earlier-commits">0. Commits of 2026-12-21 after its change log</h2>
+<p>The 2026-12-20 design was rebuilt one decision per commit after the revert of <code>d94d434</code> (<code>c4a0535</code>): <code>0399163</code> coverage off, <code>c621e99</code> JS removed, <code>cef7bc3</code> riders served over the window, <code>34d58bd</code> the empty-km penalty E, <code>ed7df38</code> φ = share stranded (ε = 1%), <code>bc6e27c</code> sloped battery barrier, <code>a8bc037</code> stranding in training, <code>769ecf9</code> no safety band, trip or move check, <code>c6a0316</code> stranding in evaluation, <code>da328eb</code> <code>charging: rule</code> sends at 20%, <code>fab9f15</code> SR, E and stranding reported. Then <code>de345c9</code> (1b): go-charge from a learned bar θ per type and window step, P(go) = σ((θ<sub>k,t</sub> − level)/τ), started at 0.2 and kept in [0, 0.8]. All on <code>fleet-ratio-mix</code>, not pushed.</p>
+
+<h2 id="s-1-softmax">1. One softmax: stay, reposition, go-charge <span class="tag cmt">ca4295f</span></h2>
+<p>Before, go-charge was decided first (1b) and the paper's reposition probability p = ½(tanh z<sub>rep</sub> + 1) applied to the rest. Now the three choices are one softmax, per cell and battery band in training and per vehicle in evaluation:</p>
+<div class="f">(p<sub>stay</sub>, p<sub>rep</sub>, p<sub>go</sub>) = softmax(0, r, g), &nbsp; r = z<sub>rep</sub>, &nbsp; g = (θ<sub>k,t</sub> − ℓ) / τ &nbsp; (g = −∞ where the vehicle cannot charge)</div>
+<table>
+  <tr><th>Part</th><th>Was (de345c9)</th><th>Now</th></tr>
+  <tr><td>Shares</td><td class="old">m<sub>swap</sub> = p<sub>go</sub>μ, m<sub>rep</sub> = (1 − p<sub>go</sub>) p μ, m<sub>av</sub> = (1 − p<sub>go</sub>)(1 − p) μ</td><td class="new">m<sub>av</sub> = p<sub>stay</sub>μ, m<sub>rep</sub> = p<sub>rep</sub>μ, m<sub>swap</sub> = p<sub>go</sub>μ (<code>action_shares</code>, replaces <code>go_share</code>)</td></tr>
+  <tr><td>Reposition output</td><td class="old">p = ½(tanh z<sub>rep</sub> + 1), with exploration noise</td><td class="new">r = z<sub>rep</sub>, the network's value before tanh, no noise (<code>KeepInputTanh</code>)</td></tr>
+  <tr><td>Go-charge bar</td><td class="old">θ<sub>k,t</sub></td><td class="new">θ<sub>k,t</sub> (unchanged; the network's go output is unused)</td></tr>
+  <tr><td>Start</td><td class="old">the paper's random output layer</td><td class="new">go row at 0; reposition logit at logit(<code>fleet.reposition_start</code> = 0.15); the move rows keep the paper's start</td></tr>
+</table>
+<p>Only x and y still use the tanh's output (the moves). With <code>charging: rule</code> the paper's p is kept. New config key: <code>fleet.reposition_start</code> (default 0.15). Old checkpoints do not load (the last layer changed).</p>
+
+<h2 id="s-2-one-draw">2. Evaluation: one draw per vehicle <span class="tag cmt">ca4295f</span></h2>
+<p>Each vehicle draws one number u in [0, 1): go-charge if u &lt; p<sub>go</sub>, reposition if p<sub>go</sub> ≤ u &lt; p<sub>go</sub> + p<sub>rep</sub>, otherwise stay. The paper's step gets a reposition flag (1 or 0), so its own draw no longer matters. This replaced two draws and the correction p<sub>rep</sub> / (1 − p<sub>go</sub>). Checked on a trace: no vehicle is both sent to charge and repositioned; go-charge drawn 322 against 317.5 expected. Re-evaluating the same policy with the new draws moved SR from 43.2% to 42.7%: the evaluation's own noise is about 0.5 SR point.</p>
+
+<h2 id="s-3-tested-and-dropped">3. Tested and dropped</h2>
+<table>
+  <tr><th>Part</th><th>What it did</th><th>Why dropped</th></tr>
+  <tr><td>4·tanh(z<sub>rep</sub>) as the reposition logit</td><td>kept the logit in ±4</td><td>replaced by z itself (the cap held p<sub>rep</sub> ≥ about 1.8%, so bad moves could not be switched off; E 16.6% → 13.0%)</td></tr>
+  <tr><td>Entropy bonus (0.01 · H<sub>t</sub> added to J)</td><td>meant to keep the shares from collapsing</td><td>p<sub>rep</sub> still fell to 0.03%; its gradient near p = 0 is huge and distorted the reposition probe; it made J ≠ SR − λE + barrier</td></tr>
+  <tr><td>Bar correction (bar = θ + 0.2 · tanh z<sub>go</sub>)</td><td>let the network shift the bar per cell</td><td>the trained shift was the same in every cell, so θ alone does the same</td></tr>
+  <tr><td>Short start (move rows start at 0, no noise on the moves)</td><td>moves started at 0 km instead of long random ones</td><td>moves became short (median 0.49 km instead of 6.5 km) and repositions rose to 137, but their direction stayed random and SR did not change; rolled back</td></tr>
+</table>
+
+<h2 id="s-4-morning-results">4. Morning results</h2>
+<p>06:00–10:00 (12 steps), training dates for training and test dates for evaluation, 750 vehicles (38 shuttles, 481 cars, 231 scooters), coverage weight 0, battery barrier on; one evaluation each. The softmax rows before the last one include the entropy bonus and the bar correction.</p>
+<table>
+  <tr><th>Run</th><th>Epochs</th><th>λ<sub>E</sub></th><th>SR</th><th>E</th><th>Stranded per run</th><th>Repositions</th></tr>
+  <tr><td>1b threshold (<code>de345c9</code>)</td><td>10</td><td>0.5</td><td>42.5%</td><td>14.7%</td><td>41</td><td>226</td></tr>
+  <tr><td>Softmax, 4·tanh(z)</td><td>10</td><td>0.5</td><td>40.5%</td><td>23.4%</td><td>57</td><td>714</td></tr>
+  <tr><td>Softmax, 4·tanh(z)</td><td>100</td><td>0.5</td><td>42.7%</td><td>16.6%</td><td>8</td><td>112</td></tr>
+  <tr><td>Softmax + z</td><td>100</td><td>0.5</td><td>43.2%</td><td>13.0%</td><td>7</td><td>3</td></tr>
+  <tr><td>Softmax + z, λ<sub>E</sub> 0.25</td><td>100</td><td>0.25</td><td>43.5%</td><td>13.4%</td><td>24</td><td>21</td></tr>
+  <tr><td>Softmax + z, λ<sub>E</sub> 0</td><td>100</td><td>0</td><td>44.2%</td><td>14.2%</td><td>10</td><td>76</td></tr>
+  <tr><td>Short start (rolled back)</td><td>100</td><td>0.5</td><td>43.2%</td><td>13.5%</td><td>14</td><td>137</td></tr>
+  <tr><td><b>Softmax + z, committed</b> (<code>ca4295f</code>)</td><td>100</td><td>0.5</td><td><b>43.2%</b></td><td><b>12.9%</b></td><td>27 (all scooters)</td><td>7</td></tr>
+</table>
+<p>All training runs converged by about epoch 50 (spread of J over the last 10 epochs ≤ 0.004). Without the bar correction the learned bars dropped (scooters 0.48 → 0.23 over the morning, was 0.74 → 0.24; cars about 0 after 08:00): fewer scooters off the road at once (36%, was 69%) but more of them ran empty (27, was 6). Results (git-ignored): <code>mel_mfc_training/morning_*_k025</code> and <code>mel_mfc_eval_fleet/morning_eval_*</code>; the committed version's <a href="http://xuns-macbook-pro.tail559b4c.ts.net:8089/morning_eval_softmax_z_plain_trace_softmax_z_plain_k025/trajectory_viewer.html">trajectory viewer</a>.</p>
+
+<h2 id="s-5-why-no-repositioning">5. Why repositioning is not learned</h2>
+<table>
+  <tr><th>Finding</th><th>Evidence</th></tr>
+  <tr><td>Repositioning is needed</td><td>Evaluation trace of the committed policy: 11,118 riders unserved; only 71 had an idle vehicle within the matching radius (0.83 km), but 5,306 (48%) had one within 2 km. 1,534 idle vehicle-steps had an unserved rider within 2 km and none repositioned; 65% of them were part of a run of 2 or more steps (up to 10 steps, 3 h 20).</td></tr>
+  <tr><td>The training model rewards good repositioning</td><td>Forcing the idle vehicles to move to the reachable cell with the most unserved riders next step: J +0.024, SR +0.042 to +0.048 (training model).</td></tr>
+  <tr><td>The learned moves go in random directions</td><td>Repositions end closer to the next step's unserved riders 51–55% of the time in every run. With the learned moves, dJ/dp<sub>rep</sub> &lt; 0 at every step (−0.06 to −0.16), so training lowers the share; as the share falls, the move gets almost no gradient.</td></tr>
+  <tr><td>The move gradient itself is near random</td><td>dJ/d(move) points toward the nearest cell with waiting riders 57–59% of the time (mean cos +0.05 to +0.12), at every distance; its size is about the same out to 3 km, so the riders are not "too far" for it.</td></tr>
+  <tr><td>The gradient values a cell by its match rate</td><td>The matching is solved outside torch, so d served / d supply<sub>i</sub> = matched<sub>i</sub>. Of 2,945 cell-steps it rates at full worth, 1,312 (45%) have no rider waiting within one cell. But the gradient points to busy cells only 61% of the time either, so this is not shown to be the cause.</td></tr>
+</table>
+<p><b>Conclusion:</b> what training fails to learn is the direction, where to send an idle vehicle. Why it fails is still open. Changing the share (softmax, z), the move length (short start) or the empty-km weight (λ) left SR within about 1 point.</p>
+
+<h2 id="s-6-papers">6. How related papers define the actions</h2>
+<table>
+  <tr><th>Paper</th><th>Map</th><th>Actions</th><th>How destinations are compared</th></tr>
+  <tr><td>Lin et al. 2018/2019, <a href="https://arxiv.org/abs/1802.06444">arXiv 1802.06444</a></td><td>504 hexagons, 10-min steps</td><td>move to one of 6 neighbouring hexagons, or stay (no charging)</td><td>a learned value per cell; moves only toward neighbours worth more than staying</td></tr>
+  <tr><td>Liang, Ding &amp; Ding 2021 (IEEE Trans. Smart Grid)</td><td>hexagons</td><td>take an order; rebalance to the own or an adjacent hexagon (stay = rebalance to the own cell); charge in the current cell until full</td><td>Q-values per cell and battery; a binary LP dispatches</td></tr>
+  <tr><td>Al-Kanj, Nascimento &amp; Powell 2020 (EJOR), <a href="https://arxiv.org/abs/1810.08124">arXiv 1810.08124</a></td><td>square zones of 0.5 mile, 20 battery levels</td><td>serve a trip; move empty to a neighbouring zone; recharge in the current zone; hold</td><td>an LP with a value per (zone, battery, time) learned from the LP's dual prices; the myopic policy repositioned 0% of cars, the learned one 13.5%</td></tr>
+  <tr><td>Kullman, Cousineau, Goodson &amp; Mendoza 2022 (Transportation Science), <a href="https://hal.science/hal-02463422">HAL</a></td><td>Manhattan, charging stations</td><td>serve a request; reposition to a reachable charging station (vehicles idle only at stations); no-op</td><td>deep Q-value approximations</td></tr>
+  <tr><td>Afèche, Benjaafar &amp; Zhao 2026, <a href="https://arxiv.org/abs/2611.07699">arXiv 2611.07699</a></td><td>64 NYC zones and a depot</td><td>flow rates from each (zone, battery level): serve, return to the depot, reposition to any zone within reach, idle</td><td>a fluid LP; destinations valued by its dual prices; proves a battery threshold per zone (and time) is optimal for charging</td></tr>
+  <tr><td>Dai, Wu &amp; Zhang 2025, <a href="https://arxiv.org/abs/2502.13392">arXiv 2502.13392</a></td><td>10 Manhattan regions</td><td>serve a trip; reposition to any region; charge at the current region; pass</td><td>PPO over these choices</td></tr>
+  <tr><td>Nguyen et al. 2026, <a href="https://arxiv.org/abs/2604.25848">arXiv 2604.25848</a></td><td>hexagons</td><td>a mode (serve, reposition, charge), then a categorical destination cell (stay = own cell) or station, and a charge fraction</td><td>masked categorical choices; an MILP executes them</td></tr>
+  <tr><td>Li, Tang &amp; He 2026, <a href="https://arxiv.org/abs/2601.21312">arXiv 2601.21312</a></td><td>hexagons</td><td>caps per destination region on matching, repositioning and charging flows, for high and low battery</td><td>a heuristic dispatcher follows the caps</td></tr>
+</table>
+<p>In all of them, where to go is a discrete choice (a neighbouring cell, a zone or a station); none moves a continuous target point as our model (and Jusup et al.) does. Stay is its own choice or a move to the own cell; charging is its own action, and a battery threshold is the proven best charging rule (Afèche et al.), which supports θ<sub>k,t</sub>.</p>
+
+<h2 id="s-7-next">7. Next: discrete destinations (not built)</h2>
+<p>Replace the continuous move (x, y) with one choice per destination cell in the same softmax: (p<sub>stay</sub>, p<sub>go</sub>, p<sub>→1</sub>, …, p<sub>→N</sub>) = softmax(0, g, r<sub>1</sub>, …, r<sub>N</sub>), each destination with its own logit, its exact km and battery use. Each destination's share then moves by p<sub>→j</sub>(V<sub>j</sub> − V̄), so destinations are compared directly. Still open: 4 neighbours (N, S, E, W) or 8 (with diagonals). 8 is suggested: riders were 0.83–2 km from idle vehicles, 1–2 moves with 8 against 2–4 with 4. A hexagonal grid was discussed and kept for later.</p>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-22): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>
