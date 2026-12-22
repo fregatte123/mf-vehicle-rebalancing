@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-21): commit status: this log committed with the docs; the 12-20 decisions being built. -->
+<!-- Xun Li let Claude modify (2026-12-21): commit status: the code and configs are committed in 03a4b82 (not pushed); names renamed for readability. -->
+<!-- Xun Li let Claude modify (2026-12-20): left contents nav (section links, the section in view highlighted, a link to all change logs). -->
+<!-- Xun Li let Claude modify (2026-12-20): new file, change log of the uncommitted code changes made on 2026-12-18
+     (battery and charging for every vehicle type), written from the working tree's diff against commit 2892545. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-18: battery and charging for every vehicle type</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  .warn { background: #fff8c5; border-left: 4px solid #bf8700; padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; overflow-x: auto; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .rep { background: #eaeef2; color: #59636e; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+
+  /* Xun Li let Claude modify (2026-12-20): left contents nav */
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; } pre { white-space: pre-wrap; } .f { white-space: normal; }
+</style></head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-18</a><a href="#commit">Commit status</a><a href="#s-1-what-changed-and-why">1. What changed and why</a><a href="#s-2-changes-in-adapters-mel-simulator-py">2. Changes in adapters/mel_simulator.py</a><a href="#s-3-changes-in-the-fleet-configs">3. Changes in the fleet configs</a><a href="#s-4-not-in-this-change">4. Not in this change</a><a href="#s-5-superseded-or-to-be-replaced">5. Superseded or to be replaced</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-18: battery and charging for every vehicle type</h1>
+<div class="muted">Code changes made on 18 December 2026, committed on 21 December in <code>03a4b82</code> together with the 2026-12-19 work. Next: <a href="change_log_2026-12-19_charging_sites_groups_window.html">change log 2026-12-19</a>, <a href="change_log_2026-12-20_objective_battery.html">change log 2026-12-20</a>. Design: <a href="heterogeneous_fleet_design.html">design doc</a> Sections 4c, 4d, 12.1 (committed in <code>2892545</code>).</div>
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-21, after <code>03a4b82</code>):
+<table>
+  <tr><th>Part</th><th>Committed?</th></tr>
+  <tr><td>Code: <code>adapters/mel_simulator.py</code> (every block tagged 2026-12-18)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
+  <tr><td>Configs: the three fleet configs (the 2026-12-18 keys)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
+  <tr><td>Design doc text for this day (Sections 4c, 4d, 12.7)</td><td><span class="tag cmt">committed</span> in <code>2892545</code> (not pushed yet)</td></tr>
+  <tr><td>This change log</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+</table></div>
+<div class="note">The code names in this log are those of the day. On 2026-12-21 the new code was renamed for readability before the commit (e.g. <code>Bk</code> → <code>num_bands</code>, <code>edges</code> → <code>band_edges_km</code>, <code>go_to</code> → <code>one_step_to_site</code>, <code>dst_t</code> → <code>nearest_site_km_t</code>, <code>s0</code> → <code>first_step</code>).</div>
+<div class="note">Every changed code block is tagged <code>Xun Li let Claude modify (2026-12-18)</code>. Some of it is replaced by later work: the config values by the measured scenario on 2026-12-19; the safety band, the trip and move checks and the reserve-share barrier by the decision of 2026-12-20 (agreed, not built).</div>
+
+<h2 id="s-1-what-changed-and-why">1. What changed and why</h2>
+<p>Before this day only scooters had a battery (they swapped at the nearest rail station, with a hard rule at their reserve layer); cars and shuttles had none. This day gives every type a battery, lets cars and shuttles plug in, makes the battery bands per type, and adds a switch for who decides to charge.</p>
+
+<h2 id="s-2-changes-in-adapters-mel-simulator-py">2. Changes in <code>adapters/mel_simulator.py</code></h2>
+<table>
+  <tr><th style="width:3%">#</th><th style="width:15%">Change</th><th style="width:16%">Where</th><th style="width:26%">Before</th><th style="width:28%">After</th><th>Why</th></tr>
+  <tr><td>1</td><td>Battery for every type</td><td><code>MelFleetModel.__init__</code></td>
+      <td class="old">only scooters tracked a battery (<code>range_km &gt; 0</code>); cars and shuttles <code>range_km: 0</code></td>
+      <td class="new">any type with <code>range_km</code> has a battery; a type with <code>charge: {kwh, kw}</code> plugs in (<code>c_hours</code> = kWh / kW), one without swaps (<code>swap_steps</code>, back full)</td>
+      <td>cars and shuttles also run out during the day (design doc 12.1)</td></tr>
+  <tr><td>2</td><td>Battery bands per type</td><td><code>__init__</code> (<code>Bk</code>, <code>edges</code>), <code>shift()</code>, <code>layer_of()</code></td>
+      <td class="old">B equal layers for every type; <code>split()</code> moved mass between the two nearest layers</td>
+      <td class="new"><code>battery_layers</code> per type, or explicit <code>battery_edges_km</code> (checked: rise from 0 to the range, at least 2 bands); <code>shift()</code> moves a band's mass, spread evenly over the band, down by the km driven and splits it exactly over the bands it lands on (below 0 counts as band 0); <code>layer_of()</code> reads a vehicle's band from the edges</td>
+      <td>a car's 470 km in 6 equal bands made band 0 = 0–94 km; unequal bands keep a narrow band near empty</td></tr>
+  <tr><td>3</td><td>Battery level the policy sees</td><td><code>__init__</code> (<code>level</code>), <code>train_step</code>, <code>eval_policy</code></td>
+      <td class="old"><span>b / (B − 1)</span></td><td class="new">the band's middle, scaled 0 to 1 (equal bands: the same as before)</td><td>unequal bands</td></tr>
+  <tr><td>4</td><td>Safety band and rule band</td><td><code>__init__</code> (<code>b_min</code>, <code>b_rule</code>)</td>
+      <td class="old"><code>b_min = ceil(distance · B / range)</code> (scooters)</td>
+      <td class="new"><code>b_min(z)</code>: bands whose lower edge is below the distance to the nearest station + <code>reserve_km</code>; <code>b_rule(z)</code>: bands below max(<code>charge_at</code> × range, distance + <code>reserve_km</code>)</td>
+      <td>per type, from the band edges</td></tr>
+  <tr><td>5</td><td>Who sends a vehicle to charge: <code>charging: rule | policy</code></td><td><code>__init__</code>, <code>seen()</code>, <code>train_step</code>, <code>eval_policy</code>, <code>before_matching</code></td>
+      <td class="old">scooters: a hard rule at the reserve layer <i>or</i> the policy's go-swap</td>
+      <td class="new"><b>rule</b>: the simulator sends a vehicle at its rule band, the policy sees no battery (level 1 and μ summed per type, <code>seen()</code>) and its go-swap is ignored; <b>policy</b>: the policy's go-swap alone, no forced trip</td>
+      <td>the charging ablation: rule vs learned charging</td></tr>
+  <tr><td>6</td><td>Charge length and return</td><td><code>__init__</code> (<code>countdown</code>, <code>back</code>, <code>back_km</code>), <code>train_step</code>, <code>after_step</code></td>
+      <td class="old">one countdown per cell (drive + swap); back full</td>
+      <td class="new">countdown per band and cell: drive steps + charge steps − 1, a charge from the band's middle up to <code>charge_to</code>; back on the band holding <code>charge_to</code> (plug-in) or full (swap); each band's mass sent on its own</td>
+      <td>a charge's length depends on the battery left</td></tr>
+  <tr><td>7</td><td>Trip check</td><td><code>train_step</code> (<code>pick_km</code>, <code>trip_t</code>, <code>need</code>, <code>hold</code>), <code>fleet_pairs</code></td>
+      <td class="old">evaluation only, scooters only; none in training</td>
+      <td class="new">training: a band's available mass is offered to the matching only if its lower edge ≥ pickup (one cell) + the cell's mean trip + the distance from the destination to its nearest station (expected over the OD matrix); the rest waits idle (<code>hold</code>, also in <code>mu_idle</code>). Evaluation: for every vehicle with a battery</td>
+      <td>a vehicle takes a trip only if it can still reach a station afterwards</td></tr>
+  <tr><td>8</td><td>Move check</td><td><code>train_step</code>, <code>before_matching</code></td>
+      <td class="old">none</td>
+      <td class="new">training: the reposition share is kept only if the band's lower edge ≥ the move length + the distance to the nearest station from where the move ends; evaluation: the move is cancelled and the vehicle stays available</td>
+      <td>a move must not strand a vehicle</td></tr>
+  <tr><td>9</td><td>In-step reserve check (evaluation)</td><td><code>MelVehicleSimulator</code></td>
+      <td class="old"><code>reserve_km()</code>: a scooter below its reserve took no more trips within the step</td>
+      <td class="new">removed: the decision is made at the step start (as in training); the trip check keeps every vehicle able to reach a station</td><td>the same rule in training and evaluation</td></tr>
+  <tr><td>10</td><td>Battery barrier φ</td><td><code>train_step</code></td>
+      <td class="old">share of scooters at the reserve</td><td class="new">share at or below the safety band, averaged over the types with a battery</td><td>every type has a battery</td></tr>
+  <tr><td>11</td><td>Evaluation log and summary</td><td><code>after_step</code>, <code>save</code></td>
+      <td class="old"><code>soc_min</code>; "swaps per vehicle", "in a swap at once"</td>
+      <td class="new">+ <code>charge_min</code>: each type's lowest battery as a share of its range; "swaps or charges per vehicle", "out at once"</td><td>charging for every type</td></tr>
+  <tr><td>12</td><td><code>--battery on | off</code>, <code>--charging rule | policy</code></td><td><code>main()</code>, <code>fleet_ratio_config()</code></td>
+      <td class="old">—</td>
+      <td class="new">command-line switches for the ablation, written into a generated config (<code>_battery-…</code>, <code>_charge-…</code> in its name and command); a checkpoint's <code>battery-</code> and <code>charge-</code> tags are carried into the evaluation config's name</td>
+      <td>run the ablation without editing configs</td></tr>
+  <tr><td>13</td><td>Docstrings</td><td><code>MelFleetModel</code>, <code>MelVehicleSimulator</code>, <code>fleet_pairs</code></td>
+      <td class="old">scooter-only wording</td><td class="new">bands, the two switches, the checks; "a vehicle with a battery"</td><td>—</td></tr>
+</table>
+
+<h2 id="s-3-changes-in-the-fleet-configs">3. Changes in the fleet configs</h2>
+<p>The training config and both evaluation configs (<code>mel_d-od_42s_3900-v_3000-r_0u_mfc_1ot_fleet_0pct[_run1].yaml</code>, <code>…_dummy_fleet.yaml</code>):</p>
+<table>
+  <tr><th>Key</th><th>Before</th><th>After (2026-12-18)</th></tr>
+  <tr><td><code>types</code></td><td class="old">shuttle and car <code>range_km: 0</code>; scooter 30 km</td>
+      <td class="new">shuttle 290 km, <code>battery_edges_km: [0, 15, 37, 58, 117, 187, 290]</code>, <code>charge: {kwh: 115, kw: 115}</code>; car 470 km, <code>[0, 15, 40, 94, 153, 271, 470]</code>, <code>{kwh: 85, kw: 100}</code> <span class="tag rep">replaced 2026-12-19</span></td></tr>
+  <tr><td><code>charging</code></td><td class="old">—</td><td class="new"><code>policy</code> (or <code>rule</code>)</td></tr>
+  <tr><td><code>reserve_km</code>, <code>charge_at</code>, <code>charge_to</code></td><td class="old">—</td><td class="new">5 km, 0.2, 0.8</td></tr>
+  <tr><td><code>battery</code>, <code>battery_reserve</code> comments</td><td class="old">scooter battery</td><td class="new">any battery; share of vehicles at their reserve, per type, averaged</td></tr>
+</table>
+
+<h2 id="s-4-not-in-this-change">4. Not in this change</h2>
+<ul>
+  <li><code>safe_mf/</code> is unchanged (the fleet runs through the existing hooks).</li>
+  <li>The design doc text for this day (Sections 4c, 4d, 12.7) was committed in <code>2892545</code>.</li>
+</ul>
+
+<h2 id="s-5-superseded-or-to-be-replaced">5. Superseded or to be replaced</h2>
+<ul>
+  <li><b>2026-12-19:</b> the config values (290 / 470 km, unequal edges, 115 / 100 kW) replaced by the measured scenario (60 / 330 / 30 km, 3-km bands, 7.2 / 70 kW, charging sites per type).</li>
+  <li><b>2026-12-20 (agreed; being built on 2026-12-21):</b> the safety band, the trip check, the move check and the reserve-share barrier (rows 4, 7, 8, 10) to be replaced by a stranded state and a barrier on the share of the fleet stranded; see <a href="change_log_2026-12-20_objective_battery.html">change log 2026-12-20</a>.</li>
+</ul>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-20): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>

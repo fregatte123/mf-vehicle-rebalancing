@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-22): the second 12-22 log added (committed a847fd3); the first one's destinations now built. -->
+<!-- Xun Li let Claude modify (2026-12-22): the 12-22 log added. -->
+<!-- Xun Li let Claude modify (2026-12-21): statuses after the docs commit; the objective built, then reverted. -->
+<!-- Xun Li let Claude modify (2026-12-21): status of the 12-18 and 12-19 logs after commit 03a4b82; the 12-21 log added. -->
+<!-- Xun Li let Claude modify (2026-12-20): new file, the list of all change logs (docs/change_log_<date>_<topic>.html)
+     as a compact bar on top; a click shows the change log below. Add each new change log to LOGS below. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change logs</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #fff; color-scheme: light; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  #top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  #top h1 { font-size: 13px; margin: 0 6px 0 0; white-space: nowrap; }
+  .log { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: var(--ink); background: #fff; border: 1px solid var(--line);
+         border-radius: 6px; padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+  .log:hover { border-color: #8c959f; }
+  .log.on { border-color: var(--accent); background: #ddf4ff; }
+  .log .d { font-weight: 700; color: var(--ink2); font-size: 11.5px; }
+  .log .t { font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .unc { background: #d4a72c; } .cmt { background: #2da44e; } .pr { background: #0969da; } .nb { background: #afb8c1; } .ups { background: #8250df; }
+  #top .side { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--ink2); font-size: 12px; }
+  #top .side a { color: var(--accent); text-decoration: none; }
+  .key { display: inline-flex; align-items: center; gap: 3px; }
+  #frame { flex: 1; width: 100%; border: 0; display: block; }
+</style></head>
+<body>
+<div id="app">
+  <div id="top">
+    <h1>Change logs</h1>
+    <span id="logs" style="display:contents"></span>
+    <span class="side">
+      <span class="key"><i class="dot cmt"></i>committed</span><span class="key"><i class="dot pr"></i>committed, not in main</span><span class="key"><i class="dot unc"></i>not committed</span><span class="key"><i class="dot nb"></i>not built</span><span class="key"><i class="dot ups"></i>upstream</span>
+      <a href="heterogeneous_fleet_design.html" target="view">design doc</a><a href="av_type_selection.html" target="view">AV selection</a>
+      <a id="newtab" href="#" target="_blank">new tab ↗</a>
+    </span>
+  </div>
+  <iframe name="view" id="frame" title="change log"></iframe>
+</div>
+<script>
+// Each change log: file, date, short title, summary (shown on hover), commit status of its parts (cmt = committed,
+// pr = committed but not in main, unc = not committed, nb = not built, ups = upstream), as checked on 2026-12-21; each log's own commit-status box is the reference.
+const LOGS = [
+  {file: 'change_log_2026-12-22_destinations_match_first.html', date: '12-22 (2)', title: 'Destinations, match first',
+   summary: '8 conditional destinations, local sector inputs and match first (on a branch): none learned to reposition; a forced test shows one-cell moves do not pay in the training model; papers on match first.',
+   status: [['destinations, local inputs', 'pr', 'committed 94d097b..3e38133, not pushed'], ['match first', 'pr', 'committed on branch reposition-after-matching, not merged'], ['three levels, longer moves', 'nb', 'not built'], ['log', 'pr', 'committed a847fd3, not pushed']]},
+  {file: 'change_log_2026-12-22_softmax_reposition.html', date: '12-22', title: 'Softmax actions, repositioning',
+   summary: 'Stay, reposition and go-charge in one softmax (reposition logit before tanh, one draw per vehicle in evaluation); tests of λ, short start, entropy and bar correction; why repositioning is not learned; how related papers define the actions.',
+   status: [['code', 'pr', 'committed ca4295f, not pushed'], ['short start, entropy, bar correction', 'nb', 'built and tested, then removed'], ['discrete destinations', 'pr', 'built later: 94d097b..3b7f78f, not pushed'], ['log', 'pr', 'committed with the docs, not pushed']]},
+  {file: 'change_log_2026-12-21_readable_names_commit.html', date: '12-21', title: 'Readable names, commit',
+   summary: 'Readable names and short comments in the new code; commit 03a4b82; change-log status; morning training at 0.25 and the trajectory viewer.',
+   status: [['code', 'pr', 'committed 03a4b82, not pushed'], ['objective build', 'nb', 'built in d94d434, then reverted'], ['log', 'pr', 'committed with the docs, not pushed']]},
+  {file: 'change_log_2026-12-20_objective_battery.html', date: '12-20', title: 'Objective and battery',
+   summary: 'Why the policy sent every vehicle to charge; new objective J = SR − λE; stranded vehicles with a sloped barrier, no per-step checks.',
+   status: [['code', 'nb', 'built in d94d434, then reverted'], ['log', 'pr', 'committed with the docs, not pushed']]},
+  {file: 'change_log_2026-12-19_charging_sites_groups_window.html', date: '12-19', title: 'Charging sites, groups, window',
+   summary: 'Charging sites per type, go-charge decided each step, charger distance as input, policy groups, time_window, init_battery, measured scenario.',
+   status: [['code', 'pr', 'committed 03a4b82, not pushed'], ['configs, site files', 'pr', 'committed 03a4b82, not pushed'], ['design doc 4e', 'pr', 'committed with the docs, not pushed'], ['AV selection docs', 'pr', 'committed 2892545, not pushed']]},
+  {file: 'change_log_2026-12-18_battery_charging_every_type.html', date: '12-18', title: 'Battery for every type',
+   summary: 'Every type has a battery; bands per type; charging rule | policy; charge countdown; trip and move checks.',
+   status: [['code', 'pr', 'committed 03a4b82, not pushed'], ['configs', 'pr', 'committed 03a4b82, not pushed'], ['design doc 4c, 4d', 'pr', 'committed 2892545, not pushed']]},
+  {file: 'change_log_2026-12-18_fleet_ratio_training_speed.html', date: '12-18', title: 'Fleet ratio, faster training',
+   summary: 'Committed: one-product spreading and HiGHS matching (in main via PR #1); --fleet_ratio / --fleet_mix / --checkpoint, traceable configs, pickup padding fix, fleet-ratio configs, design-doc gaps and charging scenarios (PR #2).',
+   status: [['3e300ce, 63df554', 'cmt', 'committed, in main'], ['32cc22c … 3607974', 'pr', 'committed, pushed, PR #2 open']]},
+  {file: 'change_log_2026-12-16_three_population_fleet.html', date: '12-16', title: 'Three-population fleet',
+   summary: 'Design doc; fleet training (MelFleetModel, MelFleetPolicy) and evaluation hooks; dataset destinations; fleet configs; notebook Section 17. Nothing is dated 12-17.',
+   status: [['71f6805, 039b1b2', 'cmt', 'committed, in main (PR #1)']]},
+  {file: 'change_log_2026-12-15_melbourne_data_replay.html', date: '12-15', title: 'Melbourne data, day replay',
+   summary: 'Melbourne feeder data (06:00-20:00, T = 42), the day-replay request simulator, Melbourne configs, the metrics notebook (service by IRSD decile).',
+   status: [['b0f07d8', 'cmt', 'committed, in main (PR #1)']]},
+  {file: 'change_log_2026-12-12_paper_bug_fixes.html', date: '12-12', title: 'Bug fixes in the paper code',
+   summary: 'Four fixes: OT matched share, OT distances, LP next-step supply, truncnorm bounds; the paper-vs-code report.',
+   status: [['66e3eb7', 'cmt', 'committed, in main (PR #1)']]},
+  {file: 'change_log_2025-03-08_paper_baseline.html', date: '2025-03-08', title: 'Baseline: paper code',
+   summary: 'The starting point: the code, configs and trained policies published with Jusup et al. (2026). Not a change by this project.',
+   status: [['original code', 'ups', 'upstream (Jusup et al.)']]},
+];
+const frame = document.getElementById('frame'), newtab = document.getElementById('newtab');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+document.getElementById('logs').innerHTML = LOGS.map(l => {
+  const tip = `${l.title}\n${l.summary}\n` + l.status.map(([p, , t]) => `${p}: ${t}`).join('\n');
+  return `<a class="log" href="${l.file}" target="view" data-f="${l.file}" title="${esc(tip)}"><span class="d">${l.date}</span><span class="t">${esc(l.title)}</span>`
+    + l.status.map(([p, c, t]) => `<i class="dot ${c}" title="${esc(p + ': ' + t)}"></i>`).join('') + '</a>';
+}).join('');
+function show(f) {
+  frame.src = f; newtab.href = f;
+  document.querySelectorAll('.log').forEach(a => a.classList.toggle('on', a.dataset.f === f));
+  history.replaceState(null, '', '#' + f);
+}
+document.querySelectorAll('.log').forEach(a => a.addEventListener('click', e => { e.preventDefault(); show(a.dataset.f); }));
+const start = decodeURIComponent(location.hash.slice(1));
+show(LOGS.some(l => l.file === start) ? start : LOGS[0].file);
+</script>
+</body></html>

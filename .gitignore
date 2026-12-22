@@ -23,3 +23,7 @@ __pycache__/
 
 # macOS
 .DS_Store
+
+# Xun Li let Claude modify (2026-12-19): downloaded evidence copies (mostly copyrighted, about 105 MB), cited by
+# docs/av_type_selection.html; kept local only.
+/docs/evidence/

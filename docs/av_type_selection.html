@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-19): model simplification: one charging power per type (car 70 kW, shuttle 7.2 kW) at every station. -->
+<!-- Xun Li let Claude modify (2026-12-19): model simplification recorded: 24/7, no queue, 21 stations for cars and 19 for shuttles. -->
+<!-- Xun Li let Claude modify (2026-12-19): project decision recorded: stations with unconfirmed or partial hours are kept and flagged. -->
+<!-- Xun Li let Claude modify (2026-12-19): opening hours of the 21 stations against 6:00-20:00 (Section 5 table); Malvern Central and South Wharf removed from the shuttle list (2 m / 2.05 m car parks), so shuttles use 17 stations; evidence C21-C26. -->
+<!-- Xun Li let Claude modify (2026-12-19): new file, the vehicle settings chosen for the Melbourne scenario (shuttle, car,
+     e-scooter; measured and claimed scenarios) with each decision linked to the highlighted passage of its evidence in
+     docs/evidence/ (downloaded 2026-12-19). -->
+<!-- Xun Li let Claude modify (2026-12-19): evidence links open in a resizable panel on the right (Cmd/Ctrl-click: new tab);
+     the charger extract C11 shown as a table page. -->
+<!-- Xun Li let Claude modify (2026-12-19): new Section 5, where each type recharges: battery swap for scooters, public CCS2
+     fast chargers for cars, dedicated depot chargers for shuttles, with the suitable sites in the study area (C13). -->
+<!-- Xun Li let Claude modify (2026-12-19): Section 5: shuttles reuse existing sites' 3-phase grid supply through an added 3-phase
+     outlet (41 sites in the study area), depots at the stations where none is near. -->
+<!-- Xun Li let Claude modify (2026-12-19): Section 5, shuttle: evidence that the Navya charges from a plain wall socket (owner
+     manual: 32 A or 16 A single-phase, no adapters) and that pilots connected shuttle chargers to existing supply (US parks);
+     47 sites at full speed, 1 at half speed. -->
+<!-- Xun Li let Claude modify (2026-12-19): Section 5 counts only sites confirmed usable: Open Charge Map status operational and
+     verified in 2025-2026, Tesla sites by Tesla's own page (C15: 2 of 7 accept other EVs). Cars 14 sites, shuttles 23. -->
+<!-- Xun Li let Claude modify (2026-12-19): Section 5 adds Evie's own live station feed (C16): cars 19 confirmed sites, 71 CCS2 plugs;
+     shuttles 28; 7 car candidates on app-only networks left out. -->
+<!-- Xun Li let Claude modify (2026-12-19): the 7 car candidates checked against owners' pages (RMIT, Monash, Stonnington, YEF):
+     4 confirmed, JET Charge and Swinburne not open to the public, AmpCharge Flemington unconfirmed. Cars 23 sites, shuttles 30. -->
+<!-- Xun Li let Claude modify (2026-12-19): Section 5 links the map docs/charging_sites_map.html. -->
+<!-- Xun Li let Claude modify (2026-12-19): project decisions in Section 5: no Tesla sites for any vehicle; shuttles share the robotaxi
+     stations (32 A socket added, open-air bays only). Cars 21 stations, 68 CCS2 plugs; shuttles 19 of them. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AV type selection for the Melbourne scenario: results and evidence</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #57606a; --line: #d0d7de; --head: #f3f5f7; --accent: #0b5cad; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: #fff; font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 1440px; margin: 0 auto; padding: 32px 28px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 36px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  p, li { max-width: 980px; }
+  .sub { color: var(--ink2); margin: 0 0 18px; }
+  .note { background: #f6f8fa; border-left: 3px solid var(--accent); padding: 10px 14px; margin: 14px 0; }
+  .warn { background: #fff5f5; border-left: 3px solid #cf222e; padding: 10px 14px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 6px; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); font-weight: 600; }
+  tr.group td { background: #eaeef2; font-weight: 600; color: var(--ink2); text-transform: uppercase; font-size: 12px; letter-spacing: .04em; }
+  td.v { font-weight: 600; min-width: 110px; max-width: 230px; }
+  pre { background: #f6f8fa; border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.5; }
+  code { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #f6f8fa; padding: 1px 4px; border-radius: 4px; }
+  pre code { background: none; padding: 0; }
+  a.ev { display: inline-block; font: 600 11.5px/1.6 SFMono-Regular, Menlo, Consolas, monospace; padding: 0 6px; margin: 1px 2px 1px 0;
+         border-radius: 4px; background: #fff3bf; color: #7a4a00; border: 1px solid #f0c36d; text-decoration: none; white-space: nowrap; }
+  a.ev:hover { background: #ffe066; }
+  .b { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 4px; white-space: nowrap; }
+  .b.mel { background: #d3f0dc; color: #1a6b35; }
+  .b.meas { background: #dbeafe; color: #1e40af; }
+  .b.claim { background: #ede9fe; color: #5b21b6; }
+  .b.der { background: #eef0f2; color: #3d444d; }
+  .b.asm { background: #fde2e1; color: #a3261d; }
+  .muted { color: var(--ink2); font-size: 13px; }
+  .num td:not(:first-child), .num th:not(:first-child) { text-align: right; }
+  /* evidence panel on the right */
+  body.panel-open main { margin-right: var(--pw, 46vw); max-width: none; }
+  #ev-panel { position: fixed; top: 0; right: 0; bottom: 0; width: var(--pw, 46vw); display: none; flex-direction: column;
+              background: #fff; border-left: 1px solid var(--line); box-shadow: -4px 0 14px rgba(0,0,0,.08); z-index: 20; }
+  body.panel-open #ev-panel { display: flex; }
+  #ev-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--head); border-bottom: 1px solid var(--line); font-size: 13px; }
+  #ev-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #ev-title b { font-family: SFMono-Regular, Menlo, Consolas, monospace; color: #7a4a00; margin-right: 6px; }
+  #ev-bar a, #ev-bar button { font: inherit; color: var(--accent); background: none; border: 0; cursor: pointer; padding: 2px 4px; text-decoration: none; white-space: nowrap; }
+  #ev-bar button.x { font-size: 18px; line-height: 1; color: var(--ink2); }
+  #ev-frame { flex: 1; width: 100%; border: 0; background: #fff; }
+  #ev-grip { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+  body.dragging #ev-frame { pointer-events: none; }
+  a.ev.on { background: #ffd43b; border-color: #e8a400; box-shadow: 0 0 0 2px #ffe8a3; }
+  @media (max-width: 900px) { body.panel-open main { margin-right: 0; } #ev-panel { width: 100vw; } }
+  @media print { main { padding: 0; } h2 { break-after: avoid; } table { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>AV type selection for the Melbourne scenario: results and evidence</h1>
+<p class="sub">Shuttle, car and e-scooter settings for the three-population feeder fleet, chosen 2026-12-19. Each decision links to the
+highlighted passage of its evidence: a yellow chip such as <a class="ev" href="evidence/S1_latrobe_autonobus_2018.pdf#page=21" title="La Trobe report p.21: battery lasted at least six hours with air conditioning">S1-5</a>
+opens the downloaded copy from <code>docs/evidence/</code> in a panel on the right, at the marked sentence (web pages scroll to the mark; PDFs open at the page,
+where the sentence is highlighted). Drag the panel's left edge to resize it, press Esc to close it, Cmd/Ctrl-click to open a new tab instead. The design and formulas are in <a href="heterogeneous_fleet_design.html">heterogeneous_fleet_design.html</a>.</p>
+
+<p><b>Basis tags:</b> <span class="b mel">Melbourne</span> data from Melbourne or Victoria;
+<span class="b meas">measured</span> measured elsewhere, in operation; <span class="b claim">claimed</span> a maker's figure;
+<span class="b der">derived</span> our arithmetic from the cited numbers; <span class="b asm">assumption</span> no evidence, a choice to revisit.</p>
+
+<h2>1. Result</h2>
+
+<h3>1.1 Measured scenario (vehicles as they run today, Melbourne): the main scenario</h3>
+<pre><code># --fleet_ratio 0.25: 0.25 x 3,000 peak-step requests = 750 vehicles, split by the placeholder mix
+fleet:
+  types:
+    shuttle: {vehicles: 38,  speed_empty: 11, speed_loaded: 11, range_km: 60,  battery_layers: 20,  charge: {kwh: 33, kw: 7.2}}  # Navya Arma/Autonom
+    car:     {vehicles: 481, speed_empty: 25, speed_loaded: 25, range_km: 330, battery_layers: 110, charge: {kwh: 85, kw: 70}}   # Jaguar I-PACE robotaxi
+    scooter: {vehicles: 231, speed_empty: 9,  speed_loaded: 9,  range_km: 30,  battery_layers: 10}                               # shared e-scooter, swap
+  battery: true
+  swap_steps: 1
+  charging: policy        # or rule (the ablation)
+  reserve_km: 5
+  charge_at: 0.2
+  charge_to: 0.8
+  trips_per_step: 2</code></pre>
+
+<h3>1.2 Claimed scenario (makers' figures): the upper bound</h3>
+<pre><code>fleet:
+  types:
+    shuttle: {vehicles: 38,  speed_empty: 25, speed_loaded: 25, range_km: 290, battery_layers: 97,  charge: {kwh: 114, kw: 60}}  # Holon
+    car:     {vehicles: 481, speed_empty: 25, speed_loaded: 25, range_km: 470, battery_layers: 157, charge: {kwh: 85, kw: 100}}  # I-PACE, WLTP
+    scooter: {vehicles: 231, speed_empty: 20, speed_loaded: 20, range_km: 60,  battery_layers: 20}                                # Lime ~1 kWh pack
+  # other settings as in 1.1</code></pre>
+
+<h3>1.3 What the settings give</h3>
+<table class="num">
+  <tr><th></th><th>Shuttle (measured)</th><th>Car (measured)</th><th>Scooter (measured)</th><th>Shuttle (claimed)</th><th>Car (claimed)</th><th>Scooter (claimed)</th></tr>
+  <tr><td>Battery bands (about 3 km each)</td><td>20</td><td>110</td><td>10</td><td>97</td><td>157</td><td>20</td></tr>
+  <tr><td>Distance per 20-min step at full speed</td><td>3.7 km</td><td>8.3 km</td><td>3.0 km</td><td>8.3 km</td><td>8.3 km</td><td>6.7 km</td></tr>
+  <tr><td>Charge from 20% to 80% (steps of 20 min)</td><td>2.75 h → 9</td><td>0.73 h → 3</td><td>swap → 1</td><td>1.14 h → 4</td><td>0.51 h → 2</td><td>swap → 1</td></tr>
+  <tr><td>Comes back on (80% of range)</td><td>48 km</td><td>264 km</td><td>full</td><td>232 km</td><td>376 km</td><td>full</td></tr>
+</table>
+<p class="muted">Charge time = (0.8 − 0.2) × kWh ÷ kW at constant power, rounded up to whole steps; the drive to the station is added on top.</p>
+
+<h2>2. Shuttle</h2>
+<table>
+  <tr><th>Setting</th><th>Value</th><th>How it is set</th><th>Evidence</th><th>Basis</th></tr>
+  <tr class="group"><td colspan="5">Measured scenario</td></tr>
+  <tr><td>Vehicle</td><td class="v">Navya Arma / Autonom, 15 passengers</td>
+      <td>The Melbourne trial (La Trobe University, Bundoora, 2017–18) ran a NAVYA Arma-4; the AVENUE sites in Europe ran the same family (4.75 m, 15 passengers).</td>
+      <td><a class="ev" href="evidence/S1_latrobe_autonobus_2018.pdf#page=13" title="La Trobe report p.13: the trial vehicle was a NAVYA Arma-4">S1-1</a>
+          <a class="ev" href="evidence/S2_avenue_ch13_viere_2024.pdf#page=13" title="AVENUE ch.13: the minibus studied carries 15 passengers (11 seated, 4 standing)">S2-3</a></td>
+      <td><span class="b mel">Melbourne</span></td></tr>
+  <tr><td>Battery</td><td class="v">33 kWh</td><td>Navya's specification, quoted by the US DOE pilot report. The Melbourne report gives no capacity.</td>
+      <td><a class="ev" href="evidence/S3_usdoe_smart_cavs_capstone_2020.pdf#page=116" title="US DOE p.116: Navya Autonom has a 33 kWh LiFePO4 pack and a 7.2 kW onboard charger">S3-1</a></td>
+      <td><span class="b claim">claimed</span></td></tr>
+  <tr><td>Energy per km</td><td class="v">0.554 kWh/km</td><td>Five AVENUE trial sites (2018–2021) averaged 480–780 Wh/km; weighted by km driven, 554 Wh/km, which the book itself uses as its near-future case.</td>
+      <td><a class="ev" href="evidence/S2_avenue_ch13_viere_2024.pdf#page=14" title="AVENUE Table 13.4: average energy demand per site, 480 to 780 Wh/km">S2-6</a>
+          <a class="ev" href="evidence/S2_avenue_ch13_viere_2024.pdf#page=6" title="AVENUE ch.13: the distance-weighted average energy demand is 554 Wh/km">S2-2</a>
+          <a class="ev" href="evidence/S2_avenue_ch13_viere_2024.pdf#page=17" title="AVENUE Table 13.5: 554 Wh/km in the near-future use case">S2-8</a></td>
+      <td><span class="b meas">measured</span></td></tr>
+  <tr><td>Range</td><td class="v">60 km</td><td>33 kWh ÷ 0.554 kWh/km = 59.6 km. Check from Melbourne: the battery lasted at least 6 hours with air conditioning on; at the AVENUE average speed that is about 66 km.</td>
+      <td><a class="ev" href="evidence/S1_latrobe_autonobus_2018.pdf#page=21" title="La Trobe report p.21: battery lasted at least six hours with air conditioning">S1-5</a></td>
+      <td><span class="b der">derived</span> <span class="b mel">Melbourne</span> check</td></tr>
+  <tr><td>Range, sensitivity</td><td class="v">42–69 km; 30 km</td>
+      <td>42–69 km: the least and most efficient AVENUE sites (780 and 480 Wh/km). 30 km: heavy air conditioning or heating, 1.10 kWh/km (University of Michigan in summer; Helsinki). In Melbourne the battery lasted 6 hours with air conditioning and 16 without.</td>
+      <td><a class="ev" href="evidence/S2_avenue_ch13_viere_2024.pdf#page=14" title="AVENUE Table 13.4: 480 (Lyon) and 780 (Contern) Wh/km">S2-6</a>
+          <a class="ev" href="evidence/S3_usdoe_smart_cavs_capstone_2020.pdf#page=120" title="US DOE p.120: 1768 Wh/mile on summer days at the University of Michigan">S3-3</a>
+          <a class="ev" href="evidence/S4_helsinki_robot_bus_2021.html#S4-3" title="Helsinki: 0.79 and 1.09 kWh/km measured at the charger">S4-3</a>
+          <a class="ev" href="evidence/S1_latrobe_autonobus_2018.pdf#page=21" title="La Trobe report p.21: up to 16 hours without air conditioning">S1-6</a></td>
+      <td><span class="b meas">measured</span> <span class="b mel">Melbourne</span></td></tr>
+  <tr><td>Speed, empty and loaded</td><td class="v">11 km/h</td><td>AVENUE sites averaged 8–17 km/h, 11.4 km/h weighted by km. The Melbourne trial kept the maximum at 18 km/h.</td>
+      <td><a class="ev" href="evidence/S2_avenue_ch13_viere_2024.pdf#page=6" title="AVENUE ch.13: average speed of all sites 11.4 km/h">S2-1</a>
+          <a class="ev" href="evidence/S2_avenue_ch13_viere_2024.pdf#page=14" title="AVENUE Table 13.4: average driving speed per site">S2-5</a>
+          <a class="ev" href="evidence/S1_latrobe_autonobus_2018.pdf#page=21" title="La Trobe report p.21: speed kept to 18 km/h">S1-7</a>
+          <a class="ev" href="evidence/S1_latrobe_autonobus_2018.pdf#page=18" title="La Trobe report p.18: low maximum speed of 18 km/h">S1-3</a></td>
+      <td><span class="b meas">measured</span> <span class="b mel">Melbourne</span></td></tr>
+  <tr><td>Charging</td><td class="v">7.2 kW; 9 steps</td><td>Navya's onboard charger is 7.2 kW. In Melbourne a charge took up to 4 hours on a 3-phase plug (90% of 33 kWh in 4 h ≈ 7.4 kW). From 20% to 80%: 0.6 × 33 ÷ 7.2 = 2.75 h. At an existing charger site with a socket added on its supply, or a depot (section 5).</td>
+      <td><a class="ev" href="evidence/S3_usdoe_smart_cavs_capstone_2020.pdf#page=116" title="US DOE p.116: 7.2 kW onboard charger">S3-1</a>
+          <a class="ev" href="evidence/S1_latrobe_autonobus_2018.pdf#page=24" title="La Trobe report p.24: charging typically took up to four hours">S1-8</a></td>
+      <td><span class="b mel">Melbourne</span></td></tr>
+  <tr><td>Context: daily use</td><td>12 km a day</td><td>The Melbourne shuttle drove 276 km over 23 operating days; AVENUE sites 2–54 km a day. Our model's shuttles drive far more, so charging matters.</td>
+      <td><a class="ev" href="evidence/S1_latrobe_autonobus_2018.pdf#page=20" title="La Trobe report p.20: 276 km over 23 days">S1-4</a>
+          <a class="ev" href="evidence/S4_helsinki_robot_bus_2021.html#S4-1" title="Helsinki: 18–35 km per day">S4-1</a></td>
+      <td><span class="b mel">Melbourne</span></td></tr>
+  <tr class="group"><td colspan="5">Claimed scenario</td></tr>
+  <tr><td>Vehicle, range, top speed</td><td class="v">Holon, 290 km</td><td>Holon / Mobileye: range estimated at 290 km, up to 60 km/h. Not yet in service.</td>
+      <td><a class="ev" href="evidence/S5_mobileye_holon.html#S5-2" title="Mobileye: range estimated at 290 km">S5-2</a>
+          <a class="ev" href="evidence/S5_mobileye_holon.html#S5-1" title="Mobileye: up to 60 km/h">S5-1</a></td>
+      <td><span class="b claim">claimed</span></td></tr>
+  <tr><td>Battery</td><td class="v">114 kWh</td><td>BorgWarner supplies the Holon Urban battery.</td>
+      <td><a class="ev" href="evidence/S6_electrive_holon_battery.html#S6-1" title="electrive: 114 kWh battery">S6-1</a></td>
+      <td><span class="b claim">claimed</span></td></tr>
+  <tr><td>Speed</td><td class="v">25 km/h</td><td>Traffic limits it, as for the car (section 3).</td><td>—</td><td><span class="b asm">assumption</span></td></tr>
+  <tr><td>Charging</td><td class="v">60 kW; 4 steps</td><td>Holon publishes no charging power. Other new minibuses: Karsan e-Jest 88 kWh in under 90 min; WeRide Robobus full in 1 hour on DC.</td>
+      <td><a class="ev" href="evidence/S7_sustainablebus_karsan.html#S7-2" title="Karsan e-Jest: fast charging in under 90 minutes">S7-2</a>
+          <a class="ev" href="evidence/S7_sustainablebus_karsan.html#S7-1" title="Karsan e-Jest: 88 kWh, up to 210 km">S7-1</a>
+          <a class="ev" href="evidence/S8_uncrewed_weride.html#S8-2" title="WeRide Robobus: fully recharged in one hour">S8-2</a>
+          <a class="ev" href="evidence/S8_uncrewed_weride.html#S8-1" title="WeRide Robobus: cruising range 120 km">S8-1</a></td>
+      <td><span class="b asm">assumption</span> from <span class="b claim">claimed</span></td></tr>
+</table>
+
+<h2>3. Car</h2>
+<table>
+  <tr><th>Setting</th><th>Value</th><th>How it is set</th><th>Evidence</th><th>Basis</th></tr>
+  <tr class="group"><td colspan="5">Measured scenario</td></tr>
+  <tr><td>Vehicle, battery</td><td class="v">Jaguar I-PACE, 84.7 kWh usable (90 gross)</td><td>The model Waymo used; usable and gross capacity from EV Database.</td>
+      <td><a class="ev" href="evidence/C1_evdb_ipace_ev400.html#C1-1" title="EV Database: 84.7 kWh usable">C1-1</a>
+          <a class="ev" href="evidence/C1_evdb_ipace_ev400.html#C1-5" title="EV Database: 90.0 kWh nominal">C1-5</a></td>
+      <td><span class="b claim">claimed</span></td></tr>
+  <tr><td>Rated range</td><td class="v">377 km</td><td>Official US (EPA) range, 234 miles.</td>
+      <td><a class="ev" href="evidence/C2_electrek_ipace_epa.html#C2-1" title="Electrek: official EPA range 234 miles">C2-1</a></td>
+      <td><span class="b claim">claimed</span></td></tr>
+  <tr><td>Real-world factor in Melbourne's climate</td><td class="v">100% of rated</td>
+      <td>Fleet data from 4,200 EVs: they reach 100% or more of their rated range at 10–31°C (115% at 21.5°C, 54% at −15°C). Melbourne's mean daily maximum is 14.5–26.8°C and minimum 7.6–16.5°C, so most service hours fall in that band; we take the conservative end, 100%.</td>
+      <td><a class="ev" href="evidence/C3_geotab_ev_range.html#C3-1" title="Geotab: 4,200 connected EVs">C3-1</a>
+          <a class="ev" href="evidence/C3_geotab_ev_range.html#C3-2" title="Geotab: 100% or more of rated range between 10 and 31°C">C3-2</a>
+          <a class="ev" href="evidence/C3_geotab_ev_range.html#C3-3" title="Geotab: peak 115% at 21.5°C">C3-3</a>
+          <a class="ev" href="evidence/C5_bom_melbourne_climate.html#C5-1" title="BOM Melbourne (Olympic Park): mean maximum by month">C5-1</a>
+          <a class="ev" href="evidence/C5_bom_melbourne_climate.html#C5-2" title="BOM Melbourne (Olympic Park): mean minimum by month">C5-2</a></td>
+      <td><span class="b meas">measured</span> <span class="b mel">Melbourne</span> climate</td></tr>
+  <tr><td>Self-driving load</td><td class="v">−12.2%</td><td>ORNL measured a research car's sensors and computer on a dynamometer: −5.6% range for sensors, −12.2% with the computer.</td>
+      <td><a class="ev" href="evidence/C4_ornl_av_sensing_compute_load.html#C4-1" title="ORNL: −5.6% for sensors alone">C4-1</a>
+          <a class="ev" href="evidence/C4_ornl_av_sensing_compute_load.html#C4-2" title="ORNL: −12.2% for sensors and compute">C4-2</a></td>
+      <td><span class="b meas">measured</span></td></tr>
+  <tr><td>Range</td><td class="v">330 km</td><td>377 × 1.00 × (1 − 0.122) = 331 km. Cross-check: EV Database's real-world range 380 km × 0.878 = 334 km.</td>
+      <td><a class="ev" href="evidence/C1_evdb_ipace_ev400.html#C1-3" title="EV Database: real range 380 km">C1-3</a></td>
+      <td><span class="b der">derived</span></td></tr>
+  <tr><td>Range, sensitivity</td><td class="v">300 km; 250 km</td>
+      <td>300 km: 69 owners' own reports average 24.3 kWh/100 km (the page's 225 entries at exactly 25.2, the site's preset value, left out), so 84.7 ÷ 0.243 × 0.878 ≈ 306 km. 250 km: estimates for Waymo's cars of 0.49–0.53 kWh per mile, or 50–60 kWh per 100 miles (not measurements); one trip display showed 104.4 kWh per 100 miles, an outlier.</td>
+      <td><a class="ev" href="evidence/C6_autokostencheck_ipace.html#C6-1" title="autokostencheck: reported average">C6-1</a>
+          <a class="ev" href="evidence/C6_autokostencheck_ipace.html#C6-3" title="autokostencheck: 225 entries at the preset value">C6-3</a>
+          <a class="ev" href="evidence/C7_rideai_waymo_energy.html#C7-2" title="Ride AI: 0.49–0.53 kWh per mile for Waymo">C7-2</a>
+          <a class="ev" href="evidence/C8_evcom_waymo_energy.html#C8-3" title="electric-vehicles.com: earlier estimates 50–60 kWh per 100 miles">C8-3</a>
+          <a class="ev" href="evidence/C8_evcom_waymo_energy.html#C8-1" title="electric-vehicles.com: one reading of 104.4 kWh per 100 miles">C8-1</a></td>
+      <td><span class="b meas">measured</span> owners; <span class="b claim">estimates</span></td></tr>
+  <tr><td>Speed, empty and loaded</td><td class="v">25 km/h</td><td>Melbourne city, 2025: a 10 km drive takes 22 min 49 s on average (26.3 km/h); rush hour averages 21.1 km/h.</td>
+      <td><a class="ev" href="evidence/C9_tomtom_melbourne_2025.html#C9-1" title="TomTom: 10 km in 22 min 49 s">C9-1</a>
+          <a class="ev" href="evidence/C9_tomtom_melbourne_2025.html#C9-3" title="TomTom: rush-hour average speed 21.1 km/h">C9-3</a></td>
+      <td><span class="b mel">Melbourne</span></td></tr>
+  <tr><td>Charging</td><td class="v">70 kW; 3 steps</td>
+      <td>Measured I-PACE charge from 10% to 80%: 72.1 kW on average, 49 min 19 s (EV Database: 83 kW average, 104 kW peak). In our study area, 40 public DC sites with 204 DC plugs; the median site's top power is 78 kW (16 sites at 50–99 kW, 4 at 100–149, 11 at 150 or more). From 20% to 80%: 0.6 × 84.7 ÷ 70 = 0.73 h.</td>
+      <td><a class="ev" href="evidence/C10_evkx_ipace_charging.html#C10-1" title="evkx: 72.1 kW average from 10 to 80%">C10-1</a>
+          <a class="ev" href="evidence/C10_evkx_ipace_charging.html#C10-2" title="evkx: 49 m 19 s from 10 to 80%">C10-2</a>
+          <a class="ev" href="evidence/C1_evdb_ipace_ev400.html#C1-9" title="EV Database: 83 kW average DC (10–80%)">C1-9</a>
+          <a class="ev" href="evidence/C11_melbourne_dc_sites_study_area.html" title="Our extract of OpenStreetMap and Open Charge Map, 2026-12-18: public DC sites in the study area">C11</a></td>
+      <td><span class="b meas">measured</span> <span class="b mel">Melbourne</span> chargers</td></tr>
+  <tr><td>Charging window</td><td class="v">20% → 80%</td><td>The same window as a 2026 robotaxi fleet model; fast charging slows above 80%.</td>
+      <td><a class="ev" href="evidence/C12_afeche_2026_arxiv.pdf#page=20" title="Afèche et al. 2026: vehicles operate within 20–80% state of charge">C12-1</a></td>
+      <td><span class="b der">literature</span></td></tr>
+  <tr class="group"><td colspan="5">Claimed scenario</td></tr>
+  <tr><td>Range</td><td class="v">470 km</td><td>WLTP rating.</td>
+      <td><a class="ev" href="evidence/C1_evdb_ipace_ev400.html#C1-7" title="EV Database: WLTP range 470 km">C1-7</a></td>
+      <td><span class="b claim">claimed</span></td></tr>
+  <tr><td>Charging</td><td class="v">100 kW; 2 steps</td><td>The car's peak DC power is 104 kW.</td>
+      <td><a class="ev" href="evidence/C1_evdb_ipace_ev400.html#C1-8" title="EV Database: 104 kW maximum DC">C1-8</a></td>
+      <td><span class="b claim">claimed</span></td></tr>
+</table>
+
+<h2>4. E-scooter</h2>
+<table>
+  <tr><th>Setting</th><th>Value</th><th>How it is set</th><th>Evidence</th><th>Basis</th></tr>
+  <tr class="group"><td colspan="5">Measured scenario</td></tr>
+  <tr><td>Energy per km</td><td class="v">15.9 Wh/km riding; 1.5 W parked</td><td>Operating data of shared e-scooters in 100 EU cities.</td>
+      <td><a class="ev" href="evidence/E1_jia_gao_2025.pdf#page=2" title="Jia &amp; Gao 2025: active riding 15.9 Wh/km, idle 1.5 W">E1-1</a></td>
+      <td><span class="b meas">measured</span></td></tr>
+  <tr><td>Range</td><td class="v">30 km</td><td>Lime's earlier 0.46 kWh pack ÷ 15.9 Wh/km = 29 km. Melbourne's operators are Lime and Neuron; which pack runs here is not published.</td>
+      <td><a class="ev" href="evidence/E2_engadget_lime_battery.html#E2-2" title="Engadget: Lime's previous 0.46 kWh battery">E2-2</a></td>
+      <td><span class="b der">derived</span></td></tr>
+  <tr><td>Speed, empty and loaded</td><td class="v">9 km/h</td><td>Victoria's trial: 7.7 million trips at an average trip speed of 9 km/h. Scooters may not use footpaths and are limited to 20 km/h, so a self-driving scooter moves in bike lanes with riders; we take the riders' speed.</td>
+      <td><a class="ev" href="evidence/E3_yahoo_vic_escooter_trial.html#E3-3" title="Victorian trial: average trip speed 9 km/h">E3-3</a>
+          <a class="ev" href="evidence/E3_yahoo_vic_escooter_trial.html#E3-2" title="Victorian trial: 7.7 million trips">E3-2</a>
+          <a class="ev" href="evidence/E5_transportvic_escooter_rules.html#E5-3" title="Transport Victoria: ride at no more than 20 km/h">E5-3</a>
+          <a class="ev" href="evidence/E5_transportvic_escooter_rules.html#E5-4" title="Transport Victoria: no riding on the footpath">E5-4</a></td>
+      <td><span class="b mel">Melbourne</span></td></tr>
+  <tr><td>Seats</td><td class="v">1</td><td>One person only.</td>
+      <td><a class="ev" href="evidence/E5_transportvic_escooter_rules.html#E5-2" title="Transport Victoria: transports one person">E5-2</a></td>
+      <td><span class="b mel">Melbourne</span></td></tr>
+  <tr><td>Recharging</td><td class="v">battery swap, 1 step (20 min)</td><td>Melbourne's operators run swappable batteries; a field swap takes about 3 minutes. The 20-min step also covers the drive to the hub and waiting (section 5).</td>
+      <td><a class="ev" href="evidence/E9_neuron_n4_swappable.html#E9-1" title="Neuron: swappable batteries for rental e-scooters since 2018">E9-1</a>
+          <a class="ev" href="evidence/E2_engadget_lime_battery.html#E2-1" title="Engadget: Lime's swappable pack fits its Gen4 scooters">E2-1</a>
+          <a href="https://medium.com/unu-share-mobility-insights/the-operations-of-scooter-sharing-d8c6a0fc250b" title="unu: a swap takes about 3 minutes (not archived)">unu ↗</a></td>
+      <td><span class="b mel">Melbourne</span> operators; <span class="b asm">assumption</span> 20 min</td></tr>
+  <tr><td>Check: trip length</td><td>2–2.5 km</td><td>Lime riders in Melbourne averaged 2.5 km per trip; our demand data's mean trip is 2.4 km.</td>
+      <td><a class="ev" href="evidence/E4_racv_melbourne_escooter.html#E4-1" title="RACV, from Lime: 2.5 km per trip">E4-1</a>
+          <a class="ev" href="evidence/E4_racv_melbourne_escooter.html#E4-2" title="RACV: 8,600 trips a day">E4-2</a></td>
+      <td><span class="b mel">Melbourne</span></td></tr>
+  <tr><td>Considered, not used</td><td>2.5 km/h</td><td>The only working autonomous e-scooter (University of Stuttgart) balances on a reaction wheel and drives itself at most 0.7 m/s: too slow for city service.</td>
+      <td><a class="ev" href="evidence/E7_meister_2025_arxiv.pdf#page=4" title="Meister et al. 2025: maximum speed 0.7 m/s">E7-1</a>
+          <a class="ev" href="evidence/E7_stuttgart_autonomous_escooter.html#E7-3" title="Stuttgart: self-balancing with a reaction wheel">E7-3</a></td>
+      <td><span class="b meas">measured</span></td></tr>
+  <tr class="group"><td colspan="5">Claimed scenario</td></tr>
+  <tr><td>Range</td><td class="v">60 km</td><td>Lime's newer pack of nearly 1 kWh fits Gen4 scooters: about 960–1,000 Wh ÷ 15.9 Wh/km ≈ 60 km.</td>
+      <td><a class="ev" href="evidence/E2_engadget_lime_battery.html#E2-1" title="Engadget: nearly 1 kWh battery">E2-1</a>
+          <a class="ev" href="evidence/E1_jia_gao_2025.pdf#page=2" title="Jia &amp; Gao 2025: 15.9 Wh/km">E1-1</a></td>
+      <td><span class="b claim">claimed</span> + <span class="b der">derived</span></td></tr>
+  <tr><td>Speed</td><td class="v">20 km/h</td><td>Victoria's riding limit; self-driving at the riding speed.</td>
+      <td><a class="ev" href="evidence/E5_transportvic_escooter_rules.html#E5-3" title="Transport Victoria: 20 km/h">E5-3</a></td>
+      <td><span class="b mel">Melbourne</span> rule</td></tr>
+</table>
+
+<h2>5. Where each type recharges</h2>
+<p>Not every charger suits every vehicle. A robotaxi needs a fast DC plug that matches its car; a shuttle charges from a plain wall socket that
+public sites lack, though their grid supply suits it, and it is too tall for covered car parks; a scooter swaps its battery instead of charging. Below, each type's recharging place, and which of the
+<b>88 public charger sites in our study area</b> (OpenStreetMap and Open Charge Map, 2026-12-18) it can use:
+<a class="ev" href="evidence/C13_charger_suitability_study_area.html" title="Our classification of the study area's public charger sites by vehicle type">C13</a>. Map of the usable sites and the rail stations: <a href="charging_sites_map.html">charging_sites_map.html</a>.</p>
+<table>
+  <tr><th>Type</th><th>Recharges at</th><th>Why, and what that rules out</th><th>Suitable sites in the study area</th><th>Evidence</th><th>Basis</th></tr>
+  <tr><td>E-scooter</td><td class="v">battery swap at a hub (the nearest rail station), 1 step</td>
+      <td>Melbourne's two operators run swappable batteries (Neuron since 2018, with a two-battery N4; Lime's pack fits its Gen4 scooters). Field staff swap in about 3 minutes; batteries charge at the hub. A self-driving scooter drives to the hub and staff (or a swap cabinet) change the battery; the 20-min step covers the drive and the wait.</td>
+      <td>no chargers needed; hubs at the 57 stations (assumed)</td>
+      <td><a class="ev" href="evidence/E9_neuron_n4_swappable.html#E9-1" title="Neuron: first swappable batteries for rental e-scooters, 2018">E9-1</a>
+          <a class="ev" href="evidence/E9_neuron_n4_swappable.html#E9-2" title="Neuron N4: dual-battery system">E9-2</a>
+          <a class="ev" href="evidence/E2_engadget_lime_battery.html#E2-1" title="Engadget: Lime's swappable pack fits Gen4 scooters">E2-1</a>
+          <a href="https://medium.com/unu-share-mobility-insights/the-operations-of-scooter-sharing-d8c6a0fc250b" title="unu: field staff swap batteries, about 3 minutes per scooter (not archived)">unu ↗</a></td>
+      <td><span class="b mel">Melbourne</span> operators; <span class="b asm">assumption</span> hub and 20 min</td></tr>
+  <tr><td>Car (I-PACE robotaxi)</td><td class="v">public DC fast charger with a CCS2 plug, 50 kW or more</td>
+      <td>The I-PACE charges DC through a CCS port (peak 104 kW). AC sites are too slow: 7.4 kW on board, about 13.5 h for a full charge. CHAdeMO-only sites do not fit. <b>Project decision: no Tesla sites</b> (2 of the 7 in the area accept other EVs, but we leave Tesla out). <b>Only sites in the study area that we can confirm are open to use count</b>: a working CCS2 plug in Evie's own live feed, open per Tesla's page, or operational and verified in 2025–2026 (Open Charge Map). Seven older candidates were checked against their owners' pages: RMIT City campus (120 kW, public through Chargefox), Monash Caulfield (6 × 150 kW, open to visitors), Stonnington's Glenferrie Road car park and the new Clifton Hill neighbourhood-battery bays (2 × 60 kW, May 2026) are confirmed; JET Charge's office unit (a test charger) and Swinburne's (students and staff only) are not open to the public; an AmpCharge site on Epsom Road, Flemington, is not in Ampol's published locations and is left out. A site's rating caps the power: on a 50 kW charger the I-PACE takes about 75 min from 10% to 80%; on 100 kW or more, about 72–83 kW on average.</td>
+      <td><b>21 public stations, 68 CCS2 plugs</b>: 5 at 50 kW, 9 at 60–120 kW, 7 at 125–250 kW (12 Evie, 9 others); nearest one from a grid cell: median 1.4 km, at most 6.1 km</td>
+      <td><a class="ev" href="evidence/C1_evdb_ipace_ev400.html#C1-11" title="EV Database: DC charge port CCS">C1-11</a>
+          <a class="ev" href="evidence/C1_evdb_ipace_ev400.html#C1-10" title="EV Database: 7.4 kW AC on board">C1-10</a>
+          <a class="ev" href="evidence/C1_evdb_ipace_ev400.html#C1-12" title="EV Database: on a 50 kW CCS charger, 50 kW average">C1-12</a>
+          <a class="ev" href="evidence/C1_evdb_ipace_ev400.html#C1-13" title="EV Database: 75 min from 10% to 80% on 50 kW">C1-13</a>
+          <a class="ev" href="evidence/C14_electrek_tesla_au_2023.html#C14-1" title="Electrek 2023: most Australian Superchargers opened to all EVs">C14-1</a>
+          <a class="ev" href="evidence/C14_electrek_tesla_au_2023.html#C14-2" title="Electrek 2023: other EVs use the Tesla app">C14-2</a>
+          <a class="ev" href="evidence/C16_evie_feed_study_area_2026-12-19.html" title="Evie's own live feed: working CCS2 plugs per site">C16</a>
+          <a class="ev" href="evidence/C13_charger_suitability_study_area.html#C13-1" title="C13: confirmed robotaxi sites">C13-1</a>
+          <a class="ev" href="evidence/C17_rmit_ev_charging.html#C17-1" title="RMIT: public access through Chargefox">C17-1</a>
+          <a class="ev" href="evidence/C17_rmit_ev_charging.html#C17-3" title="RMIT: 120 kW charger at the Building 91 car park entrance">C17-3</a>
+          <a class="ev" href="evidence/C18_monash_ev_charging.html#C18-1" title="Monash: staff, students and visitors may use the stations">C18-1</a>
+          <a class="ev" href="evidence/C18_monash_ev_charging.html#C18-2" title="Monash: Caulfield, Building J car park, 6 × 150 kW">C18-2</a>
+          <a class="ev" href="evidence/C19_yef_clifton_hill_2026.html#C19-2" title="Clifton Hill: two 60 kW public bays, launched May 2026">C19-2</a>
+          <a href="https://www.stonnington.vic.gov.au/About/Projects-and-works-in-Stonnington/Current-projects/Electric-vehicle-charging-stations" title="Stonnington: 1 Chargefox charger at the Glenferrie Road car park (checked 2026-12-19, not archived)">C20 ↗</a>
+          <a class="ev" href="evidence/C13_charger_suitability_study_area.html#C13-4" title="C13: candidates checked and left out">C13-4</a>
+          <a class="ev" href="evidence/C13_charger_suitability_study_area.html#C13-2" title="C13: Tesla sites excluded by project decision">C13-2</a></td>
+      <td><span class="b mel">Melbourne</span> stations, confirmed; <span class="b asm">decision</span> no Tesla; <span class="b claim">claimed</span> car specs</td></tr>
+  <tr><td>Shuttle (Navya)</td><td class="v">the same public fast-charging stations as the robotaxis, with a 32 A socket added (open-air bays); else a depot charger at the nearest rail station</td>
+      <td><b>Project decision: the shuttles share the robotaxi stations, each modified with a 32 A socket.</b> The Navya charges through its own cable from a plain wall socket, 32 A single-phase (7.36 kW) or 16 A (3.68 kW); it must not be plugged through an adapter, so a site needs its own socket. The Melbourne trial used a standard 3-phase cable and power point. Any DC site, and any AC site of about 7 kW or more, already has a supply of 32 A or more, so <b>we assume a socket is added there</b>, on the same grid connection. US national park pilots did the same: their shuttle chargers connected to the existing electrical supply of a car park, and parks added chargers near the route for midday charging. Space: two shuttles took five parking spaces while charging. Height: at 2.65 m the shuttle is taller than Victoria's 2.1 m minimum car-park headroom, so the bay must be open-air; at 4.75 × 2.11 m it fits a 4.9 × 2.6 m car space lengthwise.</td>
+      <td><b>17 of the 21 robotaxi stations</b>; not Victoria Gardens, Monash Caulfield, Malvern Central (2 m limit) or South Wharf (2.05 m clearance), which are inside multi-level car parks; AC kerbside poles not used</td>
+      <td><a class="ev" href="evidence/S10_navya_autonom_owner_manual_2019.pdf#page=14" title="Navya owner manual p.14: 16 A or 32 A single-phase socket, 3,680 or 7,360 W">S10-2</a>
+          <a class="ev" href="evidence/S10_navya_autonom_owner_manual_2019.pdf#page=15" title="Navya owner manual p.15: never charge through an adapter">S10-4</a>
+          <a class="ev" href="evidence/S10_navya_autonom_owner_manual_2019.pdf#page=15" title="Navya owner manual p.15: a wall plug of at least 32 A for the faster cable">S10-5</a>
+          <a class="ev" href="evidence/S1_latrobe_autonobus_2018.pdf#page=24" title="La Trobe report p.24: a standard 3-phase cable and power point">S1-12</a>
+          <a class="ev" href="evidence/S11_usdot_nps_shuttle_pilots_2022.pdf#page=30" title="US DOT 2022 p.30: shuttle chargers connected to existing electrical infrastructure">S11-1</a>
+          <a class="ev" href="evidence/S11_usdot_nps_shuttle_pilots_2022.pdf#page=30" title="US DOT 2022 p.30: two shuttles used five parking spots while charging">S11-2</a>
+          <a class="ev" href="evidence/S11_usdot_nps_shuttle_pilots_2022.pdf#page=38" title="US DOT 2022 p.38: chargers added at a second location near the route">S11-3</a>
+          <a class="ev" href="evidence/S1_latrobe_autonobus_2018.pdf#page=13" title="La Trobe report p.13: height 2.65 m, length 4.75 m">S1-9</a>
+          <a class="ev" href="evidence/S9_vic_vpp_52-06_car_parking.pdf#page=9" title="Victoria Planning Provisions 52.06-9: at least 2.1 m headroom">S9-1</a>
+          <a class="ev" href="evidence/S9_vic_vpp_52-06_car_parking.pdf#page=10" title="Victoria Planning Provisions 52.06-9: car spaces 2.6 × 4.9 m (Table 2)">S9-2</a>
+          <a class="ev" href="evidence/C13_charger_suitability_study_area.html#C13-3" title="C13: sites a shuttle can use with an added socket">C13-3</a></td>
+      <td><span class="b meas">measured</span> pilots; <span class="b claim">maker's</span> manual; <span class="b mel">Melbourne</span> sites; <span class="b asm">assumption</span> added socket</td></tr>
+</table>
+<p><b>What this means for the two charging scenarios</b> (Section 12.1 of the design doc):</p>
+<table>
+  <tr><th></th><th>Scenario 1: chargers at the 57 rail stations</th><th>Scenario 2: today's public network</th></tr>
+  <tr><td>E-scooter</td><td>swap hub at the nearest station</td><td>the same (scooters do not use public chargers)</td></tr>
+  <tr><td>Car</td><td>new DC chargers at the stations, 70 kW</td><td>the nearest of the 21 public CCS2 stations, 70 kW at every station (model simplification; a 50 kW site would really give 50 kW)</td></tr>
+  <tr><td>Shuttle</td><td>depot chargers at the stations, 7.2 kW</td><td>the nearest of the 19 shared stations (model simplification), with a 32 A socket added, 7.2 kW</td></tr>
+</table>
+<p><b>Opening hours against the 6:00–20:00 service</b> (checked 2026-12-19 on owners', councils' and car-park operators' pages; several council sites block downloads, so their hours were read through search results and are not archived):
+<b>4 confirmed</b>, 1 likely, <b>3 only partly</b>, 13 not confirmed (no published hours, or a directory only). <b>Project decision: all 21 stay in the list; stations whose hours are not confirmed or only partly cover the service are flagged here, to be checked on site or in the operators' apps.</b></p>
+<div class="note" style="border-left:4px solid #0969da;background:#f3f8ff;padding:8px 12px;margin:10px 0"><b>Model simplification (project decision):</b> the data above are kept as the record, but the model assumes every station is <b>open 24/7</b> and has <b>no queue</b>, and uses <b>21 stations for robotaxis and 19 for shuttles</b> (the 17 open-air stations plus Malvern Central and South Wharf, whose 2.0–2.05 m car parks are taken as reachable). Each type charges at <b>one power at every station</b>: robotaxi 70 kW (20%→80% in 3 steps; the five 50 kW stations would really take 4), shuttle 7.2 kW (9 steps). Columns <code>model_car</code> and <code>model_shuttle</code> in C13 mark these stations.</div>
+<table>
+  <tr><th>Station</th><th>Shuttle</th><th>Open 6:00–20:00?</th><th>Hours found</th><th>Time limit / access</th><th>Source</th></tr>
+  <tr><td>Chargefox South Wharf</td><td>—</td><td><b>yes</b></td><td>24/7 multi-level retail car park</td><td>clearance 2.05 m; paid parking</td><td><a class="ev" href="evidence/C24_dfo_south_wharf_carpark.html#C24-1" title="DFO South Wharf: car park open 24/7, clearance 2.05 m">C24-1</a></td></tr><tr><td>Evie Footscray Town Hall</td><td>✓</td><td><b>yes</b></td><td>24/7 council car park</td><td>charging-only bays; move the car once charged</td><td>Maribyrnong council EV page (read via search; site blocks downloads)</td></tr><tr><td>Evie Windsor</td><td>✓</td><td><b>yes</b></td><td>24/7 council open-air car park (paid parking 24 hours, 7 days)</td><td>paid parking; check bay signs</td><td>Stonnington car parks page (read by a research agent; blocks downloads)</td></tr><tr><td>Malvern Central</td><td>—</td><td><b>yes</b></td><td>car park 6:00-22:30 every day</td><td>boom gate; 2 m height limit; 3 h free then paid</td><td><a class="ev" href="evidence/C22_malvern_central_hours.html#C22-1" title="Malvern Central: car park open 6:00am–10:30pm">C22-1</a> <a class="ev" href="evidence/C21_malvern_central_parking.html#C21-1" title="Malvern Central: height limit 2 m">C21-1</a></td></tr><tr><td>Engie Victoria Gardens</td><td>—</td><td>likely</td><td>open all day, with an overnight rate (not stated as 24/7)</td><td>boom gate; 2.1 m height limit</td><td>Wilson Parking listing (read via search); centre parking page</td></tr><tr><td>Evie Dan Murphy&#x27;s Alphington</td><td>✓</td><td><b>partly</b></td><td>store 9:00-22:00 Mon-Sat, 10:00-21:00 Sun; car park before 9:00 not stated</td><td>customers-only car park in OpenStreetMap</td><td>Dan Murphy&#x27;s store page (read via search)</td></tr><tr><td>Evie Flemington</td><td>✓</td><td><b>partly</b></td><td>Djerring Flemington Hub building 9:00-17:00; car park hours not stated</td><td>about 60 spaces</td><td>Moonee Valley council Djerring page (read by a research agent)</td></tr><tr><td>RMIT City campus, Building 91 car park entrance (Cardigan St)</td><td>✓</td><td><b>partly</b></td><td>car park 6:30-22:00 every day</td><td>boom gate (if the charger is inside, 6:00-6:30 is not covered)</td><td><a class="ev" href="evidence/C23_rmit_parking_on_campus.html#C23-1" title="RMIT: car park 6.30am–10pm, seven days">C23-1</a></td></tr><tr><td>234 Park Street Parking – South Melbourne</td><td>✓</td><td>not confirmed</td><td>not found (Evie live feed shows it operating)</td><td></td><td>—</td></tr><tr><td>AmpCharge Barkly Square</td><td>✓</td><td>not confirmed</td><td>not found (shopping-centre car park)</td><td>3 h limit (council-managed since Dec 2025)</td><td><a class="ev" href="evidence/C25_barkly_square_parking_rules.html#C25-1" title="Barkly Square: three-hour limit">C25-1</a></td></tr><tr><td>Brunswick EV Hub</td><td>✓</td><td>not confirmed</td><td>directory lists 24 hours</td><td>2 h limit (Parkopedia, via search)</td><td>Plugroo (directory)</td></tr><tr><td>Collingwood Leisure Centre, Clifton Hill (Yarra Energy Foundation)</td><td>✓</td><td>not confirmed</td><td>not found (kerbside public bays)</td><td></td><td>—</td></tr><tr><td>Collingwood Library</td><td>✓</td><td>not confirmed</td><td>directory lists 24 hours</td><td></td><td>coparking.ch (directory, via search)</td></tr><tr><td>Evie Kew</td><td>✓</td><td>not confirmed</td><td>directory lists 24 hours</td><td>council: fast-charging bays up to 2 hours</td><td><a class="ev" href="evidence/C26_boroondara_ev_charging.html#C26-1" title="Boroondara: fast-charging bays up to 2 hours">C26-1</a></td></tr><tr><td>Evie Richmond Library</td><td>✓</td><td>not confirmed</td><td>not found</td><td>2 h free parking in the car park (Parkopedia, via search)</td><td>—</td></tr><tr><td>Glenferrie Road car park, Malvern (City of Stonnington)</td><td>✓</td><td>not confirmed</td><td>directory lists 24 hours; the next-door council lot is 24/7 in OpenStreetMap</td><td>2 h max stay (OpenStreetMap)</td><td>Plugroo (directory); OpenStreetMap</td></tr><tr><td>Monash Caulfield, Building J car park</td><td>—</td><td>not confirmed</td><td>not found</td><td>no parking fee while charging; idle fee after 15 min</td><td><a class="ev" href="evidence/C18_monash_ev_charging.html#C18-1" title="Monash EV charging page">C18-1</a></td></tr><tr><td>Piedimonte’s IGA – North Fitzroy</td><td>✓</td><td>not confirmed</td><td>not found (roadside bays; store trades about 6:00-21:00)</td><td></td><td>—</td></tr><tr><td>The Bend – Alphington</td><td>✓</td><td>not confirmed</td><td>directory lists 24 hours</td><td>access point unknown (possibly basement)</td><td>Plugroo (directory)</td></tr><tr><td>The Parade Ascot Vale Car Park</td><td>✓</td><td>not confirmed</td><td>directory lists 24 hours</td><td>2 h max stay (OpenStreetMap)</td><td>Plugroo (directory); OpenStreetMap</td></tr><tr><td>Woolworths Fishermans Bend</td><td>✓</td><td>not confirmed</td><td>not found (directories give store opening 6:00 or 7:00)</td><td></td><td>openinghoursau / Grocerize (directories)</td></tr>
+</table>
+<p class="muted">Partly open: RMIT's car park opens at 6:30; Flemington's hub building opens 9:00–17:00 (car park hours not stated); Dan Murphy's opens at 9:00. Time limits: a shuttle needs about 2.7 h for 20%→80%, longer than the 2-hour limits at Kew (council), Ascot Vale, Glenferrie Road, Brunswick EV Hub and Richmond Library; a robotaxi's 40–80 min fits them. Directory "24 hours" flags are unreliable: the same directory lists Malvern Central as 24 hours, while its own page gives 6:00–22:30.
+Not checked per site: car park height (it does not limit the 1.57 m I-PACE).
+The Holon (claimed scenario) publishes no charging connector; we assume it charges where the Navya does.</p>
+
+
+<h2>6. Fleet and shared settings</h2>
+<table>
+  <tr><th>Setting</th><th>Value</th><th>How it is set</th><th>Evidence</th><th>Basis</th></tr>
+  <tr><td>Fleet size</td><td class="v">750 (k = 0.25)</td><td>0.25 vehicles per peak-step request; the busiest step has 3,000 requests in the training data (<code>data/melbourne/mel_city_train_0600-2000_share10/meta.json</code>).</td><td>—</td><td><span class="b der">decision</span></td></tr>
+  <tr><td>Fleet mix</td><td class="v">38 / 481 / 231</td><td>The placeholder 5 / 64 / 31% mix.</td><td>—</td><td><span class="b asm">assumption</span></td></tr>
+  <tr><td>Battery band width</td><td class="v">about 3 km</td><td>Close to the distance a busy vehicle drives in one step, so the training model's band-to-band spread stays at most 1.5 km per step (it was up to 30 km with 6 wide bands). Set per type by <code>battery_layers</code> = range ÷ 3.</td><td>—</td><td><span class="b der">analysis</span></td></tr>
+  <tr><td>Where vehicles recharge</td><td class="v">the nearest of the 57 rail stations (charging scenario 1)</td><td>Scooters swap at a hub, shuttles charge at a depot, cars at DC chargers there; in scenario 2 cars use today's CCS2 sites and shuttles today's sites with an added socket. Section 5.</td>
+      <td><a class="ev" href="evidence/C13_charger_suitability_study_area.html" title="Charger sites suitable for each vehicle type">C13</a></td><td><span class="b asm">assumption</span></td></tr>
+</table>
+
+<h2>7. Gaps: what Melbourne data does not cover</h2>
+<ul>
+  <li><b>Energy use of all three types comes from overseas.</b> No robotaxi operator publishes energy use, Melbourne's shuttle trial reported battery hours but not kWh, and the scooter figure is European.</li>
+  <li><b>Self-driving scooters:</b> the kit's power and the drain while parked are not measured. Parked scooters already lose much of their energy at low use (40% in Gothenburg): <a class="ev" href="evidence/E8_wang_2021.pdf#page=2" title="Wang et al. 2021: 40% of battery energy lost while idle">E8-1</a>. Victoria's rules cover ridden scooters only.</li>
+  <li><b>Shared scooters were halted in the City of Melbourne in September 2024</b> (council vote 6–4); the scenario assumes self-driving scooters return: <a class="ev" href="evidence/E6_neuron_melbourne_2025.pdf#page=3" title="Neuron 2025: council vote to halt the program">E6-1</a> <a class="ev" href="evidence/E6_neuron_melbourne_2025.pdf#page=4" title="Neuron 2025: 85% of trips started or ended in the City of Melbourne">E6-3</a>.</li>
+  <li><b>Battery wear:</b> robotaxi batteries hold 90–97% of capacity after high mileage, which would cut the car's 330 km to about 300–320 km.</li>
+  <li><b>The fleet mix</b> is a placeholder with no evidence.</li>
+</ul>
+
+<h2>8. Evidence register</h2>
+<p class="muted">All copies downloaded 2026-12-19 into <code>docs/evidence/</code> (unmarked originals in <code>docs/evidence/original/</code>). Web pages: scripts removed, cited passages marked; the banner at the top lists the marks.
+PDFs: highlight annotations on the cited sentences. <b>Sharing:</b> only the open-licence and government documents may be republished; keep the others local (do not push them to a public repository).</p>
+<table>
+  <tr><th>ID</th><th>Source</th><th>Local copy</th><th>Supports</th><th>Sharing</th></tr>
+  <tr class="group"><td colspan="5">Shuttle</td></tr>
+  <tr><td>S1</td><td>Keolis Downer et al. for VicRoads (2018), <i>Future-driven Autonobus pilot project at La Trobe University</i>. <a href="https://www.latrobe.edu.au/__data/assets/pdf_file/0009/943794/Autonobus-report.pdf">link</a></td><td><a href="evidence/S1_latrobe_autonobus_2018.pdf">PDF</a>: pp. 13, 18, 20, 21, 24</td><td>vehicle, Melbourne speed, battery hours, charging time, daily use</td><td>copyright: keep local</td></tr>
+  <tr><td>S2</td><td>Viere et al. (2024), ch. 13 of <i>Automated Vehicles as a Game Changer for Sustainable Mobility</i>, Springer (chapter pages only). <a href="https://library.oapen.org/handle/20.500.12657/92683">link</a></td><td><a href="evidence/S2_avenue_ch13_viere_2024.pdf">PDF</a>: pp. 6, 13, 14, 17 (book pp. 284, 291, 292, 295)</td><td>energy per km, speed, vehicle</td><td>CC BY 4.0</td></tr>
+  <tr><td>S3</td><td>US DOE (2020), <i>SMART Mobility Connected and Automated Vehicles Capstone Report</i>. <a href="https://www.energy.gov/sites/prod/files/2020/08/f77/SMART-CAVS_Capstone_07.22.20.pdf">link</a></td><td><a href="evidence/S3_usdoe_smart_cavs_capstone_2020.pdf">PDF</a>: pp. 116, 120</td><td>33 kWh, 7.2 kW charger, summer energy use</td><td>US government report</td></tr>
+  <tr><td>S4</td><td>Metropolia (2021), robot bus energy use and charging, Helsinki (blog). <a href="https://blogit.metropolia.fi/tikissa/2021/01/26/transport-emission-reduction-goals-in-the-light-of-energy-consumption-and-charging-of-robot-buses/">link</a></td><td><a href="evidence/S4_helsinki_robot_bus_2021.html">page</a></td><td>cold-weather energy use, daily distance</td><td>copyright: keep local</td></tr>
+  <tr><td>S5</td><td>Mobileye (blog), Holon mover. <a href="https://www.mobileye.com/blog/holon-mover-ces-mobileye-drive/">link</a></td><td><a href="evidence/S5_mobileye_holon.html">page</a></td><td>claimed range and top speed</td><td>copyright: keep local</td></tr>
+  <tr><td>S6</td><td>electrive (2025), BorgWarner batteries for Holon Urban. <a href="https://www.electrive.com/es/2025/11/01/borgwarner-to-supply-battery-systems-for-holon-urban/">link</a></td><td><a href="evidence/S6_electrive_holon_battery.html">page</a></td><td>claimed battery</td><td>copyright: keep local</td></tr>
+  <tr><td>S7</td><td>Sustainable Bus, Karsan autonomous e-Jest. <a href="https://www.sustainable-bus.com/news/karsan-autonomous-jest-bus-usa-beep/">link</a></td><td><a href="evidence/S7_sustainablebus_karsan.html">page</a></td><td>claimed charging time</td><td>copyright: keep local</td></tr>
+  <tr><td>S8</td><td>Uncrewed Systems, WeRide Robobus. <a href="https://www.uncrewed-systems.com/we-ride-robotics-robobus/">link</a></td><td><a href="evidence/S8_uncrewed_weride.html">page</a></td><td>claimed charging time and range</td><td>copyright: keep local</td></tr>
+  <tr><td>S9</td><td>Victoria Planning Provisions, Clause 52.06 Car parking (Design standard 1, accessways; Design standard 2, Table 2), historic copy from the Port of Melbourne Planning Scheme. <a href="https://api.app.planning.vic.gov.au/planning/v2/generate/historic/pmel/ordinanceId/17493926">link</a></td><td><a href="evidence/S9_vic_vpp_52-06_car_parking.pdf">PDF</a>: pp. 9, 10</td><td>car park headroom and space size (shuttle)</td><td>Victorian Government</td></tr>
+  <tr><td>S10</td><td>Navya (2019), <i>Autonom Shuttle owner manual</i> (marked confidential by Navya; found publicly online). <a href="https://cdn.shopify.com/s/files/1/0053/5488/1097/files/G-RD-D-006-E_Autonom_Shuttle_Owner_Manual.pdf">link</a></td><td><a href="evidence/S10_navya_autonom_owner_manual_2019.pdf">PDF</a>: pp. 12, 14, 15</td><td>charging socket, power, no adapters</td><td>Navya: do not share</td></tr>
+  <tr><td>S11</td><td>US DOT Volpe Center for the National Park Service (2022), low-speed automated shuttle pilots at Yellowstone and Wright Brothers National Memorial. <a href="https://rosap.ntl.bts.gov/view/dot/76562/dot_76562_DS1.pdf">link</a></td><td><a href="evidence/S11_usdot_nps_shuttle_pilots_2022.pdf">PDF</a>: pp. 30, 38</td><td>shuttle chargers on existing supply; parking space</td><td>US government report</td></tr>
+  <tr class="group"><td colspan="5">Car</td></tr>
+  <tr><td>C1</td><td>EV Database, Jaguar I-Pace EV400 (2018–2020). <a href="https://ev-database.org/car/1097/Jaguar-I-Pace-EV400">link</a></td><td><a href="evidence/C1_evdb_ipace_ev400.html">page</a></td><td>battery, real-world and WLTP range, charging power</td><td>copyright: keep local</td></tr>
+  <tr><td>C2</td><td>Electrek (2018), I-PACE official EPA range. <a href="https://electrek.co/2018/11/05/jaguar-i-pace-official-epa-range-of-234-miles-questions-efficiency/">link</a></td><td><a href="evidence/C2_electrek_ipace_epa.html">page</a></td><td>rated range</td><td>copyright: keep local</td></tr>
+  <tr><td>C3</td><td>Geotab, temperature and EV range (fleet telematics). <a href="https://www.geotab.com/blog/ev-range/">link</a></td><td><a href="evidence/C3_geotab_ev_range.html">page</a></td><td>real-world range factor by temperature</td><td>copyright: keep local</td></tr>
+  <tr><td>C4</td><td>Brown et al. (2023), ORNL, AV sensing and compute load on a dynamometer (OSTI record). <a href="https://www.osti.gov/biblio/2311313">link</a></td><td><a href="evidence/C4_ornl_av_sensing_compute_load.html">page</a></td><td>self-driving load</td><td>US government record</td></tr>
+  <tr><td>C5</td><td>Bureau of Meteorology, climate statistics, Melbourne (Olympic Park), 2013–2026. <a href="https://www.bom.gov.au/climate/averages/tables/cw_086338.shtml">link</a></td><td><a href="evidence/C5_bom_melbourne_climate.html">page</a></td><td>Melbourne temperatures</td><td>Australian Government</td></tr>
+  <tr><td>C6</td><td>autokostencheck.de, I-Pace owners' reported consumption. <a href="https://www.autokostencheck.de/Jaguar/Jaguar-I-Pace/I-Pace/jaguar-i-pace_414856/verbrauch/">link</a></td><td><a href="evidence/C6_autokostencheck_ipace.html">page</a></td><td>owner energy use (sensitivity)</td><td>copyright: keep local</td></tr>
+  <tr><td>C7</td><td>Ride AI (2026), <i>AVs vs. Subways</i>. <a href="https://rideai.substack.com/p/avs-vs-subways">link</a></td><td><a href="evidence/C7_rideai_waymo_energy.html">page</a></td><td>Waymo energy estimate (sensitivity)</td><td>copyright: keep local</td></tr>
+  <tr><td>C8</td><td>electric-vehicles.com, Waymo energy use. <a href="https://eletric-vehicles.com/waymo/waymos-retrofitted-robotaxis-guzzle-several-times-tesla-cybercabs-energy/">link</a></td><td><a href="evidence/C8_evcom_waymo_energy.html">page</a></td><td>Waymo energy estimates (sensitivity)</td><td>copyright: keep local</td></tr>
+  <tr><td>C9</td><td>TomTom Traffic Index 2025, Melbourne. <a href="https://www.tomtom.com/traffic-index/city/melbourne/">link</a></td><td><a href="evidence/C9_tomtom_melbourne_2025.html">page</a></td><td>Melbourne driving speed</td><td>copyright: keep local</td></tr>
+  <tr><td>C10</td><td>evkx.net, I-Pace EV400 charging. <a href="https://evkx.net/models/jaguar/i-pace/i-pace_ev400/charging/">link</a></td><td><a href="evidence/C10_evkx_ipace_charging.html">page</a></td><td>measured charging power</td><td>copyright: keep local</td></tr>
+  <tr><td>C11</td><td>Our extract (fair-feeder-av, <code>outputs/melbourne/charging/step2_public_dc_sites.csv</code>, snapshots 2026-12-18) of OpenStreetMap and Open Charge Map, cut to the study square</td><td><a href="evidence/C11_melbourne_dc_sites_study_area.html">table</a>, <a href="evidence/C11_melbourne_dc_sites_study_area.csv" data-tab>CSV</a></td><td>Melbourne public DC chargers</td><td>OpenStreetMap ODbL; Open Charge Map licence</td></tr>
+  <tr><td>C12</td><td>Afèche, Benjaafar and Zhao (2026), battery-aware robotaxi fleets, arXiv 2611.07699. <a href="https://arxiv.org/abs/2611.07699">link</a></td><td><a href="evidence/C12_afeche_2026_arxiv.pdf">PDF</a>: p. 20</td><td>charging window</td><td>arXiv: check licence</td></tr>
+  <tr><td>C13</td><td>Our classification of the 88 public charger sites in the study square by vehicle type, from the same OpenStreetMap and Open Charge Map snapshots (plug types from both)</td><td><a href="evidence/C13_charger_suitability_study_area.html">table</a>, <a href="evidence/C13_charger_suitability_study_area.csv" data-tab>CSV</a></td><td>which sites each type can use (confirmed sites only)</td><td>OpenStreetMap ODbL; Open Charge Map licence</td></tr>
+  <tr><td>C17</td><td>RMIT University, EV charging on campus. <a href="https://www.rmit.edu.au/about/our-locations-and-facilities/facilities/parking-on-campus/ev-charging">link</a></td><td><a href="evidence/C17_rmit_ev_charging.html">page</a></td><td>RMIT City campus charger, public</td><td>copyright: keep local</td></tr>
+  <tr><td>C18</td><td>Monash University, electric vehicle charging. <a href="https://www.monash.edu/about/our-locations/transport-parking/parking/electric-vehicle-charging">link</a></td><td><a href="evidence/C18_monash_ev_charging.html">page</a></td><td>Monash Caulfield chargers, open to visitors</td><td>copyright: keep local</td></tr>
+  <tr><td>C19</td><td>The Driven (2026-05-15), Yarra Energy Foundation's Clifton Hill neighbourhood battery with EV bays. <a href="https://thedriven.io/2026/05/15/community-group-launches-new-neighbourhood-battery-with-ev-charging-bays/">link</a></td><td><a href="evidence/C19_yef_clifton_hill_2026.html">page</a></td><td>Clifton Hill 60 kW bays</td><td>copyright: keep local</td></tr>
+  <tr><td>C20</td><td>City of Stonnington, electric vehicle charging stations (checked 2026-12-19; the site blocks downloads, not archived). <a href="https://www.stonnington.vic.gov.au/About/Projects-and-works-in-Stonnington/Current-projects/Electric-vehicle-charging-stations">link</a></td><td>—</td><td>Glenferrie Road car park charger</td><td>Victorian local government</td></tr>
+  <tr><td>C21</td><td>Malvern Central, ticketless parking (accessed 2026-12-19). <a href="https://www.malverncentralshopping.com.au/centre-info/ticketless-parking">link</a></td><td><a class="ev" href="evidence/C21_malvern_central_parking.html#C21-1">copy</a></td><td>2 m height limit, boom gate</td><td>shopping centre (copyright)</td></tr>
+  <tr><td>C22</td><td>Malvern Central, opening hours (accessed 2026-12-19). <a href="https://www.malverncentralshopping.com.au/centre-info/opening-hours">link</a></td><td><a class="ev" href="evidence/C22_malvern_central_hours.html#C22-1">copy</a></td><td>car park 6:00–22:30</td><td>shopping centre (copyright)</td></tr>
+  <tr><td>C23</td><td>RMIT, parking on campus (accessed 2026-12-19). <a href="https://www.rmit.edu.au/about/our-locations-and-facilities/facilities/parking-on-campus">link</a></td><td><a class="ev" href="evidence/C23_rmit_parking_on_campus.html#C23-1">copy</a></td><td>City car park 6:30–22:00</td><td>university (copyright)</td></tr>
+  <tr><td>C24</td><td>DFO South Wharf, car park (accessed 2026-12-19). <a href="https://www.south-wharf.dfo.com.au/centre-info/carpark">link</a></td><td><a class="ev" href="evidence/C24_dfo_south_wharf_carpark.html#C24-1">copy</a></td><td>24/7, clearance 2.05 m</td><td>shopping centre (copyright)</td></tr>
+  <tr><td>C25</td><td>Barkly Square, new parking rules from 1 December (accessed 2026-12-19). <a href="https://barklysquare.com.au/whatson/new-parking-rules-apply-from-december-1/">link</a></td><td><a class="ev" href="evidence/C25_barkly_square_parking_rules.html#C25-1">copy</a></td><td>3-hour limit</td><td>shopping centre (copyright)</td></tr>
+  <tr><td>C26</td><td>City of Boroondara, electric vehicle charging stations (accessed 2026-12-19). <a href="https://www.boroondara.vic.gov.au/services/streets-roads-and-parking/parking-boroondara/electric-vehicle-charging-stations">link</a></td><td><a class="ev" href="evidence/C26_boroondara_ev_charging.html#C26-1">copy</a></td><td>fast-charging bays up to 2 hours</td><td>Victorian local government</td></tr>
+  <tr><td>C16</td><td>Evie Networks, its own station feed behind the map at evie.com.au, fetched 2026-12-19 (our summary table; raw JSON kept). <a href="https://evie.com.au/ev-charging-stations-melbourne/">link</a></td><td><a href="evidence/C16_evie_feed_study_area_2026-12-19.html">table</a></td><td>which Evie sites work, power, plugs</td><td>our summary</td></tr>
+  <tr><td>C15</td><td>Tesla, each Supercharger's page on tesla.com, checked 2026-12-19 (our summary table, with links). <a href="https://www.tesla.com/findus/list/superchargers/Australia">link</a></td><td><a href="evidence/C15_tesla_open_sites_2026-12-19.html">table</a></td><td>which Tesla sites accept other EVs</td><td>our summary</td></tr>
+  <tr><td>C14</td><td>Electrek (2023), Tesla expands Supercharger access for non-Tesla EVs in Australia. <a href="https://electrek.co/2023/08/30/tesla-expands-supercharger-access-for-non-tesla-evs-australia/">link</a></td><td><a href="evidence/C14_electrek_tesla_au_2023.html">page</a></td><td>Tesla sites open to other EVs</td><td>copyright: keep local</td></tr>
+  <tr class="group"><td colspan="5">E-scooter</td></tr>
+  <tr><td>E1</td><td>Jia and Gao (2025), life-cycle analysis of shared e-scooters in 100 EU cities, <i>Transportation Research Part D</i> 148. <a href="https://research.chalmers.se/en/publication/548649">link</a></td><td><a href="evidence/E1_jia_gao_2025.pdf">PDF</a>: p. 2</td><td>energy per km, parked draw</td><td>open access: check licence</td></tr>
+  <tr><td>E2</td><td>Engadget (2022), Lime's new battery. <a href="https://www.engadget.com/lime-1-kwh-battery-announced-162556009.html">link</a></td><td><a href="evidence/E2_engadget_lime_battery.html">page</a></td><td>battery packs</td><td>copyright: keep local</td></tr>
+  <tr><td>E3</td><td>Yahoo News Australia, Victorian e-scooter trial extended. <a href="https://au.news.yahoo.com/more-e-scooter-trial-extended-113000039.html">link</a></td><td><a href="evidence/E3_yahoo_vic_escooter_trial.html">page</a></td><td>Melbourne speed, trips, fleet</td><td>copyright: keep local</td></tr>
+  <tr><td>E4</td><td>RACV, Melbourne e-scooter trial milestone. <a href="https://www.racv.com.au/royalauto/news/melbourne-e-scooter-trial-hits-milestone.html">link</a></td><td><a href="evidence/E4_racv_melbourne_escooter.html">page</a></td><td>Melbourne trip length, trips a day</td><td>copyright: keep local</td></tr>
+  <tr><td>E5</td><td>Transport Victoria, e-scooter road rules. <a href="https://transport.vic.gov.au/road-and-active-transport/active-transport/e-scooter-road-rules">link</a></td><td><a href="evidence/E5_transportvic_escooter_rules.html">page</a></td><td>speed limit, footpaths, one rider</td><td>Victorian Government</td></tr>
+  <tr><td>E6</td><td>Neuron Mobility (2025), <i>Unlocking the Potential of Rental E-scooters in Melbourne</i>. <a href="https://www.rideneuron.com/wp-content/uploads/2025/04/Unlocking-Potential-of-E-Scooters-in-Melbourne.pdf">link</a></td><td><a href="evidence/E6_neuron_melbourne_2025.pdf">PDF</a>: pp. 3, 4</td><td>City of Melbourne halt, where trips go</td><td>copyright: keep local</td></tr>
+  <tr><td>E7</td><td>University of Stuttgart, autonomous e-scooter project; Meister et al. (2025), arXiv 2505.05314. <a href="https://www.ist.uni-stuttgart.de/research/group-of-frank-allgoewer/autonomous-e-scooter/">link</a> <a href="https://arxiv.org/abs/2505.05314">link</a></td><td><a href="evidence/E7_stuttgart_autonomous_escooter.html">page</a>, <a href="evidence/E7_meister_2025_arxiv.pdf">PDF</a>: pp. 1, 4</td><td>self-driving scooter speed (not used)</td><td>copyright / arXiv: keep local</td></tr>
+  <tr><td>E8</td><td>Wang et al. (2021), are shared electric scooters energy efficient?, <i>Communications in Transportation Research</i> 1. <a href="https://research.chalmers.se/en/publication/530973">link</a></td><td><a href="evidence/E8_wang_2021.pdf">PDF</a>: p. 2</td><td>energy lost while parked (gap)</td><td>open access: check licence</td></tr>
+  <tr><td>E9</td><td>Neuron Mobility (2023), the N4 launch (swappable batteries since 2018; two-battery system). <a href="https://www.rideneuron.com/the-all-new-n4-neuron-unveils-the-most-rider-centric-sustainable-and-toughest-e-scooter-yet/">link</a></td><td><a href="evidence/E9_neuron_n4_swappable.html">page</a></td><td>swappable batteries in Melbourne's fleet</td><td>copyright: keep local</td></tr>
+</table>
+<p class="muted">Not archived: unu's post on scooter-sharing operations (a field swap takes about 3 minutes; <a href="https://medium.com/unu-share-mobility-insights/the-operations-of-scooter-sharing-d8c6a0fc250b">link</a>) and Lime's Gen4 blog block downloads; TIER's swap page now redirects to Dott. Starship's speed (about 6 km/h, considered for self-driving scooters and not used) is not in the static page; fueleconomy.gov was down for maintenance (the EPA range is taken from C2).</p>
+
+</main>
+
+<aside id="ev-panel" aria-label="Evidence">
+  <div id="ev-grip" title="Drag to resize"></div>
+  <div id="ev-bar"><span id="ev-title"></span><a id="ev-open" target="_blank" rel="noopener">Open in new tab</a><button class="x" id="ev-close" title="Close (Esc)">×</button></div>
+  <iframe id="ev-frame" title="Evidence"></iframe>
+</aside>
+<script>
+(function () {
+  var body = document.body, frame = document.getElementById('ev-frame'), title = document.getElementById('ev-title'),
+      openTab = document.getElementById('ev-open'), active = null;
+  function show(a) {
+    var href = a.getAttribute('href');
+    if (active) active.classList.remove('on');
+    active = a; a.classList.add('on');
+    var label = a.classList.contains('ev') ? a.textContent : (a.closest('tr') && a.closest('tr').cells[0].textContent) || '';
+    var file = href.split('#')[0].replace('evidence/', '');
+    title.innerHTML = '';
+    var b = document.createElement('b'); b.textContent = label; title.appendChild(b);
+    title.appendChild(document.createTextNode(a.title || file));
+    title.title = (a.title ? a.title + ' | ' : '') + file;
+    openTab.href = href;
+    body.classList.add('panel-open');
+    frame.src = 'about:blank';                       // reload, so a new #mark or #page is applied each time
+    var src = /\.pdf(#|$)/i.test(href) ? href + (href.indexOf('#') < 0 ? '#' : '&') + 'view=FitH&navpanes=0&pagemode=none' : href;
+    setTimeout(function () { frame.src = src; }, 30);   // PDFs: fit the panel width, no thumbnail pane
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="evidence/"]');
+    if (!a || a.hasAttribute('data-tab') || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault(); show(a);
+  });
+  function close() { body.classList.remove('panel-open'); frame.src = 'about:blank'; if (active) active.classList.remove('on'); active = null; }
+  document.getElementById('ev-close').addEventListener('click', close);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && body.classList.contains('panel-open')) close(); });
+  var grip = document.getElementById('ev-grip');
+  grip.addEventListener('mousedown', function (e) {
+    e.preventDefault(); body.classList.add('dragging');
+    function move(ev) { var w = Math.min(Math.max(window.innerWidth - ev.clientX, 320), window.innerWidth - 320);
+                        document.documentElement.style.setProperty('--pw', w + 'px'); }
+    function up() { body.classList.remove('dragging'); removeEventListener('mousemove', move); removeEventListener('mouseup', up); }
+    addEventListener('mousemove', move); addEventListener('mouseup', up);
+  });
+})();
+</script>
+</body>
+</html>

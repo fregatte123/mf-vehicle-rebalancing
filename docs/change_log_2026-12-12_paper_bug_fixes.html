@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-21): commit status: this log committed with the docs. -->
+<!-- Xun Li let Claude modify (2026-12-20): new file, change log of commit 66e3eb7 (2026-12-12): four bug fixes in the paper's code and the paper-vs-code report. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-12: bug fixes in the paper's code</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .ups { background: #eaeef2; color: #59636e; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+
+  /* Xun Li let Claude modify (2026-12-20): left contents nav */
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; } pre { white-space: pre-wrap; } .f { white-space: normal; }
+</style></head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-12</a><a href="#commit">Commit status</a><a href="#s-1-the-four-fixes">1. The four fixes</a><a href="#s-2-the-paper-vs-code-report">2. The paper-vs-code report</a><a href="#s-3-still-open">3. Still open</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-12: bug fixes in the paper's code</h1>
+<div class="muted">Commit <code>66e3eb7</code>, the first change to the paper's code. Before: <a href="change_log_2025-03-08_paper_baseline.html">the paper's code (baseline)</a>; next: <a href="change_log_2026-12-15_melbourne_data_replay.html">change log 2026-12-15</a>. Report: <code>docs/paper_vs_code.md</code> (Section 7).</div>
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-20):
+<table>
+  <tr><th>Part</th><th>Commit</th><th>Committed?</th></tr>
+  <tr><td>Everything below</td><td><code>66e3eb7</code> (2026-12-12 22:08)</td><td><span class="tag cmt">committed · pushed · in main (PR #1)</span></td></tr>
+  <tr><td>This change log</td><td>—</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+</table></div>
+<div class="note">Only the lines each bug needs are changed; each changed spot carries <code>Xun Li let Claude modify (2026-12-12)</code>. The policy's BatchNorm is left as published (<code>docs/paper_vs_code.md</code>, Section 1).</div>
+
+<h2 id="s-1-the-four-fixes">1. The four fixes</h2>
+<table>
+  <tr><th style="width:4%">#</th><th style="width:20%">Where</th><th style="width:26%">Bug</th><th style="width:26%">Fix</th><th>Toy check: before → after</th></tr>
+  <tr><td>1</td><td><code>matching_models.py</code>, <code>OptimalTransport</code> matched share</td>
+      <td class="old">the matched flow was divided by the flow routed through the zone, so when supply exceeded demand any zone that matched anything got a matched share of 1</td>
+      <td class="new">divide by the zone's full supply (the source → zone edge capacity); <code>_compute_matched_proportions_from_flowdict</code> also takes the graph</td>
+      <td>μ = 0.5, ρ = 0.05 in one zone: m = 1.00 → <b>0.10</b></td></tr>
+  <tr><td>2</td><td><code>matching_models.py</code>, transport costs</td>
+      <td class="old">distances in cell-index units, so the cruising cost of 2 stopped the solver from maximising matches</td>
+      <td class="new">distances between zone centres in unit-square coordinates (paper, Appendix B)</td>
+      <td>two chained diagonal matches: matched mass 0.10 → <b>0.20</b> (the maximum)</td></tr>
+  <tr><td>3</td><td><code>bechmarks.py</code>, LP benchmark</td>
+      <td class="old">next-step supply counted repositioned vehicles at their origins</td>
+      <td class="new">at their destinations (<code>ra_repositioned_next_cnt</code>)</td>
+      <td>move 4 of 10 vehicles from zone 0 to zone 1: next counts [10, 0, 0] → <b>[6, 4, 0]</b></td></tr>
+  <tr><td>4</td><td><code>matching_simulators.py</code>, cruising noise</td>
+      <td class="old">scipy <code>truncnorm</code> bounds passed in the noise's own units, but scipy expects them in standard deviations</td>
+      <td class="new">bounds divided by the scale at all three call sites</td>
+      <td>mean move per 1-min round: 1.1 m → <b>64.8 m</b>; vehicles stay in their zone</td></tr>
+</table>
+
+<h2 id="s-2-the-paper-vs-code-report">2. The paper-vs-code report</h2>
+<p><code>docs/paper_vs_code.md</code> (new) compares the code with Jusup et al. (2026), TR-C 188:105705: model components, matching, the learning protocol, benchmarks and evaluation, engineering gaps, what matters for Melbourne, and the fixes with how they were verified (a toy-test script: 8 failures before, 0 after, 14 checks).</p>
+
+<h2 id="s-3-still-open">3. Still open</h2>
+<ul>
+  <li>The int64 overflow warning in networkx's cost sum (report Section 2); the design differences marked ⚠️ in the report.</li>
+  <li>For the fleet, the training matching is later solved by SciPy HiGHS instead of networkx (<a href="change_log_2026-12-18_fleet_ratio_training_speed.html">change log 2026-12-18, committed</a>).</li>
+</ul>
+
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-20): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>

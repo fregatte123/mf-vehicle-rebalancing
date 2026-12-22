@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-21): commit status: this log committed with the docs. -->
+<!-- Xun Li let Claude modify (2026-12-20): new file, change log of the work committed on 2026-12-18 (faster fleet
+     training, the merge into main, fleet ratio and mix, traceable configs, the pickup padding fix, the fleet-ratio
+     configs, design-doc gaps and charging scenarios), with the commit status of each part. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-18 (committed): fleet ratio and faster training</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .pr2 { background: #ddf4ff; color: #0550ae; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+
+  /* Xun Li let Claude modify (2026-12-20): left contents nav */
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; } pre { white-space: pre-wrap; } .f { white-space: normal; }
+</style></head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-18 (committed)</a><a href="#commit">Commit status</a><a href="#s-1-faster-fleet-training">1. Faster fleet training</a><a href="#s-2-merge-into-main-pull-request-1">2. Merge into main (pull request #1)</a><a href="#s-3-fleet-ratio-mix-and-checkpoint">3. Fleet ratio, mix and checkpoint</a><a href="#s-4-fix-pickup-padding-in-the-evaluation">4. Fix: pickup padding in the evaluation</a><a href="#s-5-design-doc">5. Design doc</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-18 (committed): fleet ratio and faster training</h1>
+<div class="muted">The commits of 18 December 2026. The same day's uncommitted code (a battery for every type) is in <a href="change_log_2026-12-18_battery_charging_every_type.html">change log 2026-12-18 (committed in <code>03a4b82</code>)</a>. Before: <a href="change_log_2026-12-16_three_population_fleet.html">change log 2026-12-16</a>; next: <a href="change_log_2026-12-19_charging_sites_groups_window.html">change log 2026-12-19</a>.</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-20; branch <code>fleet-ratio-mix</code>, pull request #2 open):
+<table>
+  <tr><th>Commit</th><th>Time</th><th>Subject</th><th>Status</th></tr>
+  <tr><td><code>3e300ce</code></td><td>17:19</td><td>Speed up fleet training spreading with one matrix product</td><td><span class="tag cmt">committed · pushed · in main</span></td></tr>
+  <tr><td><code>63df554</code></td><td>17:19</td><td>Solve the fleet training matching with SciPy HiGHS</td><td><span class="tag cmt">committed · pushed · in main</span></td></tr>
+  <tr><td><code>6c8005c</code></td><td>17:30</td><td>Merge pull request #1 (branch <code>melbourne</code> into main)</td><td><span class="tag cmt">merged</span></td></tr>
+  <tr><td><code>32cc22c</code></td><td>17:52</td><td>Add --fleet_ratio, --fleet_mix and --checkpoint to the fleet runs</td><td><span class="tag pr2">committed · pushed · PR #2, not in main</span></td></tr>
+  <tr><td><code>acc21bd</code></td><td>18:10</td><td>Keep generated fleet configs and each run's config traceable</td><td><span class="tag pr2">committed · pushed · PR #2, not in main</span></td></tr>
+  <tr><td><code>0de5d96</code></td><td>18:10</td><td>Record three more fleet design gaps in the design doc</td><td><span class="tag pr2">committed · pushed · PR #2, not in main</span></td></tr>
+  <tr><td><code>595b3f0</code></td><td>19:47</td><td>Pad pickups to the request limit in the evaluation rollout</td><td><span class="tag pr2">committed · pushed · PR #2, not in main</span></td></tr>
+  <tr><td><code>df29b33</code></td><td>19:47</td><td>Add the fleet-ratio configs and train on CPU; drop the MFC(0.5) configs</td><td><span class="tag pr2">committed · pushed · PR #2, not in main</span></td></tr>
+  <tr><td><code>3607974</code></td><td>19:48</td><td>Record the two charging scenarios for cars and shuttles (Section 12.1)</td><td><span class="tag pr2">committed · pushed · PR #2, not in main</span></td></tr>
+  <tr><td>This change log</td><td>—</td><td>—</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+</table></div>
+
+<h2 id="s-1-faster-fleet-training">1. Faster fleet training</h2>
+<table>
+  <tr><th style="width:18%">Commit</th><th style="width:30%">Before</th><th>After</th></tr>
+  <tr><td><code>3e300ce</code> spreading</td><td class="old"><code>env._step_probabilistic</code> filled an (n, n) matrix by G slice writes, which the backward pass copied in full each time</td>
+      <td class="new"><code>MelFleetModel.spread</code>: the same result, next μ[i·G + j] = Σ<sub>a</sub> μ[a] p0[a, i] p1[a, j], as one (G, n) × (n, G) product; used by the fleet training's spreading calls; results agree to float rounding</td></tr>
+  <tr><td><code>63df554</code> matching</td><td class="old">the paper's optimal transport solved by networkx <code>min_cost_flow</code></td>
+      <td class="new"><code>MelOptimalTransport</code>: the same problem (min Σ (d<sub>ij</sub> − c) x<sub>ij</sub>, supply and demand caps, neighbours only) as one linear program solved by SciPy HiGHS; the constraint matrix built once, each call passes the new supply and demand, in vehicles; fleet training only (evaluation matches requests one by one, unchanged); equally far cells may split ties differently</td></tr>
+</table>
+
+<h2 id="s-2-merge-into-main-pull-request-1">2. Merge into main (pull request #1)</h2>
+<p><code>6c8005c</code> merged branch <code>melbourne</code>: the Melbourne feeder data, the day-replay request simulator and metrics notebook (2026-12-15), the three-population fleet (2026-12-16) and the two speed-ups above.</p>
+
+<h2 id="s-3-fleet-ratio-mix-and-checkpoint">3. Fleet ratio, mix and checkpoint</h2>
+<table>
+  <tr><th style="width:18%">Commit</th><th>Change</th></tr>
+  <tr><td><code>32cc22c</code></td><td><code>--fleet_ratio k</code> sets the fleet to k × <code>fleet.peak_requests</code> vehicles (vehicles per peak-step request); <code>--fleet_mix</code> the share of each type; the derived config is written as <code>&lt;config&gt;_k&lt;100k&gt;_mix&lt;…&gt;.yaml</code> so every fleet gets its own results folder. The fleet model rescales the data's demand (requests / its L) to this fleet's L (without the flags the scale is 1). <code>--checkpoint</code> picks the policy an evaluation uses (named <code>_from-&lt;its fleet&gt;</code>). The configs get <code>peak_requests</code>; the notebook divides utilization and rebalancing by each run's own fleet size</td></tr>
+  <tr><td><code>acc21bd</code></td><td>the derived config is written to <code>generated/</code> next to its source config, with a header naming the source and the flags (the same settings keep the existing file); <code>--write_config</code> only writes it; every run writes <code>config.yaml</code> to its results folder, with the command that started it on top</td></tr>
+  <tr><td><code>df29b33</code></td><td><code>configs/training/generated/</code>: the four training configs for ratios 0.25, 0.5, 0.75 and 1 (750 to 3,000 vehicles, mix kept); <code>configs/evaluation/generated/</code>: for each ratio the MFC evaluation of its own policy and the no-rebalancing one. The base training config runs on the CPU (MPS gave NaN losses). The Melbourne single-fleet MFC(0.5) configs removed</td></tr>
+</table>
+
+<h2 id="s-4-fix-pickup-padding-in-the-evaluation">4. Fix: pickup padding in the evaluation</h2>
+<table>
+  <tr><th style="width:18%">Commit</th><th style="width:40%">Problem</th><th>Fix</th></tr>
+  <tr><td><code>595b3f0</code> (<code>safe_mf/alg/safe_mf_marl.py</code>)</td><td class="old">the evaluation padded the per-step pickup array to the fleet size; in the fleet evaluation a vehicle can pick up several times in a step, so with small fleets (ratio 0.25, 0.5) the pickups outnumbered the vehicles and the padding size went negative</td>
+      <td class="new">pad to the larger of the fleet size and the request limit (pickups never exceed requests); the paper's setting keeps its shape</td></tr>
+</table>
+
+<h2 id="s-5-design-doc">5. Design doc</h2>
+<ul>
+  <li><code>0de5d96</code>: Section 12.4 (go-swap costs nothing in the objective, so trained policies swap far more than needed), 12.5 (where the three-population design may break mean-field control assumptions, with checks), 12.6 (the fleet size hidden in the matched share, and training over fleet-to-demand ratios and compositions).</li>
+  <li><code>3607974</code>: Section 12.1, the two charging scenarios: chargers at the 57 rail stations (base), and today's public DC fast chargers (OpenStreetMap, Open Charge Map), with the literature, data sources and licences.</li>
+</ul>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-20): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>

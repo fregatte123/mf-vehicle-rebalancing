@@ -1,0 +1,24 @@
+# Xun Li let Claude modify (2026-12-19): the 21 public CCS2 fast-charging stations the robotaxis use. Model simplification: open 24/7, no queue, one charging power per type.
+# x, y: EPSG:28355 (m), the same coordinates as the dataset; source: docs/av_type_selection.html, Section 5 (C13).
+name,operator,lat,lon,x,y,max_kw,ccs2_plugs
+234 Park Street Parking – South Melbourne,Evie Networks,-37.834896,144.962107,320668.6,5810546.7,150.0,4
+AmpCharge Barkly Square,AmpCharge,-37.776371,144.963893,320684.2,5817044.3,250.0,8
+Brunswick EV Hub,3339,-37.77388,144.961801,320493.9,5817316.8,60.0,2
+Chargefox South Wharf,Chargefox,-37.825332,144.949906,319571.5,5811584.4,200.0,3
+"Collingwood Leisure Centre, Clifton Hill (Yarra Energy Foundation)",Yarra Energy Foundation,-37.788931,144.993473,323319.5,5815707.0,60.0,2
+Collingwood Library,Evie Networks,-37.804432,144.993392,323349.3,5813986.8,50.0,2
+Engie Victoria Gardens,IKEA,-37.81259,145.01058,324881.8,5813113.9,200.0,5
+Evie Dan Murphy's Alphington,Evie Networks,-37.779459,145.032662,326748.4,5816831.4,75.0,2
+Evie Flemington,Evie Networks,-37.785831,144.938201,318444.5,5815945.0,150.0,4
+Evie Footscray Town Hall,Evie Networks,-37.804554,144.900319,315155.0,5813793.1,150.0,6
+Evie Kew,Evie Networks,-37.807731,145.03066,326638.2,5813690.5,75.0,3
+Evie Richmond Library,Evie Networks,-37.825437,144.998638,323861.1,5811665.8,75.0,4
+Evie Windsor,Evie Networks,-37.856135,144.993168,323452.8,5808249.0,75.0,2
+"Glenferrie Road car park, Malvern (City of Stonnington)",Chargefox,-37.855703,145.029595,326656.7,5808365.3,50.0,1
+Malvern Central,Evie Networks,-37.862768,145.027152,326458.4,5807576.8,50.0,2
+"Monash Caulfield, Building J car park",Exploren (Monash),-37.876102,145.043738,327948.5,5806127.9,150.0,6
+Piedimonte’s IGA – North Fitzroy,Evie Networks,-37.783413,144.98339,322418.4,5816300.2,75.0,4
+"RMIT City campus, Building 91 car park entrance (Cardigan St)",3339,-37.806248,144.964016,320767.3,5813729.3,120.0,2
+The Bend – Alphington,Evie Networks,-37.783539,145.026672,326230.4,5816367.6,75.0,2
+The Parade Ascot Vale Car Park,Evie Networks,-37.772579,144.915196,316385.7,5817370.6,50.0,2
+Woolworths Fishermans Bend,Chargefox,-37.831108,144.929886,317823.6,5810904.6,50.0,2

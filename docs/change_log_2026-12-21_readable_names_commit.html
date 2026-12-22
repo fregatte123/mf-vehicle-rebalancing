@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-21): Section 5: built in d94d434, then reverted. -->
+<!-- Xun Li let Claude modify (2026-12-21): Section 5: built and tested, with the results. -->
+<!-- Xun Li let Claude modify (2026-12-21): Section 5 (the build in progress), commit status. -->
+<!-- Xun Li let Claude modify (2026-12-21): new file, change log of 2026-12-21: readable names in the uncommitted code,
+     the commit 03a4b82, the change logs' status, the morning training and the trajectory viewer. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-21: readable names, commit, morning training</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .rep { background: #eaeef2; color: #59636e; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+
+  /* Xun Li let Claude modify (2026-12-20): left contents nav */
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; } pre { white-space: pre-wrap; } .f { white-space: normal; }
+</style>
+</head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-21</a><a href="#commit">Commit status</a><a href="#s-1-readable-names">1. Readable names and short comments</a><a href="#s-2-commit-03a4b82">2. Commit 03a4b82</a><a href="#s-3-change-logs">3. Change logs</a><a href="#s-4-morning-training-and-trajectory-viewer">4. Morning training and trajectory viewer</a><a href="#s-5-building-the-objective-and-the-full-battery-rule">5. Building the objective and full-battery rule</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-21: readable names, commit, morning training</h1>
+<div class="muted">Changes made on 21 December 2026. Before: <a href="change_log_2026-12-20_objective_battery.html">change log 2026-12-20</a> (agreed; built today and reverted, Section 5). The code of <a href="change_log_2026-12-18_battery_charging_every_type.html">2026-12-18</a> and <a href="change_log_2026-12-19_charging_sites_groups_window.html">2026-12-19</a> was reviewed, renamed and committed today.</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-21):
+<table>
+  <tr><th>Part</th><th>Committed?</th></tr>
+  <tr><td>Code: <code>adapters/mel_simulator.py</code> (the 2026-12-18 and 2026-12-19 work, with today's readable names)</td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
+  <tr><td>Configs: the three fleet configs and <code>configs/charging_sites/*.csv</code></td><td><span class="tag cmt">committed</span> in <code>03a4b82</code> (not pushed yet)</td></tr>
+  <tr><td>Design doc Section 4e (from 2026-12-19)</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+  <tr><td>Change logs (this one, the list page, every earlier log)</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-21 (not pushed yet)</td></tr>
+  <tr><td>Code and configs of Section 5 (the 2026-12-20 objective and the full-battery rule)</td><td>committed in <code>d94d434</code>, then reverted (not in the code)</td></tr>
+  <tr><td>Training and evaluation results, trajectory viewer</td><td>kept local (git-ignored results folders)</td></tr>
+</table></div>
+
+<h2 id="s-1-readable-names">1. Readable names and short comments</h2>
+<p>During the block-by-block review of the uncommitted code, the short names (<code>e</code>, <code>st</code>, <code>gi</code>, <code>dst_t</code>, <code>go_to</code> …) made the code hard to read. Every short name in the <b>uncommitted</b> lines was renamed so the code reads like a story, and the long comments were cut to a line or two. A name that committed lines also use kept its name (e.g. <code>b_min</code>, <code>countdown</code>, <code>k</code>/<code>b</code> for type and band, <code>a</code>, <code>m</code>, <code>wt</code>, <code>on</code>), so no committed line changed.</p>
+<table>
+  <tr><th>Was</th><th>Now</th></tr>
+  <tr><td class="old"><code>Bk</code></td><td class="new"><code>num_bands</code></td></tr>
+  <tr><td class="old"><code>edges (attribute), e (local)</code></td><td class="new"><code>band_edges_km, edges</code></td></tr>
+  <tr><td class="old"><code>c_hours</code></td><td class="new"><code>full_charge_hours</code></td></tr>
+  <tr><td class="old"><code>st, d, near, dst_km</code></td><td class="new"><code>sites, dist_to_sites, nearest_xy, nearest_km</code></td></tr>
+  <tr><td class="old"><code>to_station (then to_site)</code></td><td class="new"><code>to_nearest_site</code></td></tr>
+  <tr><td class="old"><code>dst_t, cell_dst_km, cell_station_xy</code></td><td class="new"><code>nearest_site_km_t, nearest_site_km, nearest_site_xy</code></td></tr>
+  <tr><td class="old"><code>go_to, go_km, go_left</code></td><td class="new"><code>one_step_to_site, one_step_km, charge_share_of_step</code></td></tr>
+  <tr><td class="old"><code>gain_km, charge_w, stepwise</code></td><td class="new"><code>charge_km_per_step, charge_band_weights, charge_each_step</code></td></tr>
+  <tr><td class="old"><code>b_rule, level, back, back_km, layer0</code></td><td class="new"><code>rule_band, band_level, back_band, km_after_charge, band_when_sent</code></td></tr>
+  <tr><td class="old"><code>glevel, gedges, gmass, gi, init_w</code></td><td class="new"><code>group_level, group_edges_km, group_mass, group, init_band_share</code></td></tr>
+  <tr><td class="old"><code>s0, H, start_min</code></td><td class="new"><code>first_step, num_steps, data_start_min</code></td></tr>
+  <tr><td class="old"><code>f_st, hold, need, gone, forced</code></td><td class="new"><code>site_share, held, trip_need_km, move_and_back_km, rule_sends</code></td></tr>
+  <tr><td class="old"><code>shift, charge_shift, seen, dst_of</code></td><td class="new"><code>bands_after_drive, bands_after_charge_step, mu_seen_by_policy, nearest_site_km_of</code></td></tr>
+  <tr><td class="old"><code>to_station (local in fleet_pairs)</code></td><td class="new"><code>dropoff_to_nearest_site_km</code></td></tr>
+</table>
+<p>Checks: the old and new file are the same program apart from names (their syntax trees match; the only other changes are two helper variables, <code>sent</code> and <code>stepped</code>, that split long lines, and the init_battery error message saying low/high); only uncommitted lines were edited; the fleet model built from the training config (time window, start battery and policy groups on) gives the same 61 tables with the old and the new code.</p>
+<p>Tags keep the date each feature was written (2026-12-18 or 2026-12-19), shortened.</p>
+
+<h2 id="s-2-commit-03a4b82">2. Commit 03a4b82</h2>
+<p><code>03a4b82</code> “Charge every fleet type: per-type bands and sites, go-charge each step, policy groups” on branch <code>fleet-ratio-mix</code>, not pushed: <code>adapters/mel_simulator.py</code>, the three fleet configs and the two charging-site CSVs. It holds the code of the 2026-12-18 and 2026-12-19 change logs with today's names.</p>
+
+<h2 id="s-3-change-logs">3. Change logs</h2>
+<ul>
+  <li>The commit-status boxes of <a href="change_log_2026-12-18_battery_charging_every_type.html">2026-12-18</a> and <a href="change_log_2026-12-19_charging_sites_groups_window.html">2026-12-19</a> now show their code and configs as committed in <code>03a4b82</code>; both note that their code names are those of the day.</li>
+  <li><a href="change_logs.html">The list page</a>: the two entries' status dots, and this log added.</li>
+</ul>
+
+<h2 id="s-4-morning-training-and-trajectory-viewer">4. Morning training and trajectory viewer</h2>
+<p>The first run of the committed code (<code>03a4b82</code>): the morning charging test again, at the default fleet ratio 0.25.</p>
+<table>
+  <tr><th>Run</th><th>Settings</th><th>Results folder (git-ignored)</th></tr>
+  <tr><td>Training</td><td>06:00–10:00 (12 steps), training dates, 750 vehicles (38 shuttles, 481 cars, 231 scooters), start battery 20–100%, <code>charging: policy</code>, policy groups, coverage weight 0 (off for the charging test, as decided on 2026-12-20), 10 epochs, about 18 s an epoch</td><td><code>mel_mfc_training/morning_charging_test_k025</code></td></tr>
+  <tr><td>Evaluation with the trace</td><td>the same window and fleet on the test dates, one run, every vehicle recorded at every step</td><td><code>mel_mfc_eval_fleet/morning_eval_trace_k025_1221</code>: <code>vehicle_trace.npz</code>, <code>trajectory_viewer.html</code></td></tr>
+</table>
+<p><b>Result:</b> the policy still sends almost every vehicle to charge, the problem found on 2026-12-20. Only 619 of 19,620 requests were served (3.2%); none in the last step.</p>
+<table>
+  <tr><th>Type</th><th>Share sent to go-charge or swap, steps 1 → 12</th></tr>
+  <tr><td>shuttle</td><td>0.87, 0.97, 0.95, 0.95, 0.97, 0.97, then 1.00</td></tr>
+  <tr><td>car</td><td>0.72, 0.79, 0.86, 0.93, 0.95, 0.97, 0.98, 0.99 … 1.00</td></tr>
+  <tr><td>scooter</td><td>about 0.97 every other step (out for the swap in between)</td></tr>
+</table>
+<p>Riders served per step: 192, 106, 112, 72, 45, 27, 22, 21, 10, 6, 6, 0, against 255 … 3,145 requests at the 08:20–09:00 peak. The fix is the objective and battery design agreed on <a href="change_log_2026-12-20_objective_battery.html">2026-12-20</a> (not built).</p>
+<p><b>Trajectory viewer:</b> pick a vehicle and a step to see its path up to that step (trips, repositioning, go-charge, swap), its battery, the policy's go-charge and reposition outputs, and the requests per cell. The trace recorder wraps the fleet hooks only (the evaluation itself is unchanged); it was checked to follow every vehicle from one step to the next (battery and position at the end of a step = at the start of the next, for all 750 vehicles). The recorder and the page builder are scratch scripts, not committed.</p>
+<h2 id="s-5-building-the-objective-and-the-full-battery-rule">5. Building the 2026-12-20 objective and the full-battery rule</h2>
+<p><span class="tag rep">built in d94d434, then reverted</span> The trajectory viewer showed why the morning policy serves so few riders: almost every vehicle drives to its nearest charging site or swap hub in the first step or two and stays there until 10:00.</p>
+<table>
+  <tr><th>Type</th><th>Never moves again after its first stop</th><th>Go-charge or swap decisions taken with the battery already full</th></tr>
+  <tr><td>shuttle</td><td>92%</td><td>66%</td></tr>
+  <tr><td>car</td><td>92%</td><td>86%</td></tr>
+  <tr><td>scooter</td><td>100%</td><td>83%</td></tr>
+</table>
+<p>Two causes: the reserve barrier rewards every drop in the share at the reserve band, so go-charge always pays (the 2026-12-20 finding); and a full vehicle may still go to charge, gains nothing, and is out of service for the step. Built in <code>adapters/mel_simulator.py</code>, switched on by <code>fleet.objective: {lambda_E: 0.5}</code> (configs without it keep the old score):</p>
+<ul>
+  <li>the 2026-12-20 objective J = SR − λ·E + Σ<sub>t</sub> b(1 − φ<sub>t</sub>/ε): riders served over the window, the share of empty km, a sloped barrier on the share stranded (ε = 1%);</li>
+  <li>stranded vehicles (battery ran out: stops where it is, out of service for the rest of the window), in training and evaluation; no safety band, trip check or move check; <code>charging: rule</code> sends at 20% of the range;</li>
+  <li>the full-battery rule: no go-charge at or above <code>charge_to</code> (plug-in types) or in the top band (swaps);</li>
+  <li>evaluation reports SR, E, km per rider served, vehicles stranded and riders stranded.</li>
+</ul>
+<h3>Built and tested (<code>d94d434</code>)</h3>
+<p>In <code>adapters/mel_simulator.py</code> and the three fleet configs (<code>objective: {lambda_E: 0.5}</code>, <code>battery_reserve: {epsilon: 0.01}</code>, coverage off). Checks: configs without <code>objective</code> build exactly the same model as before; every band split sums to 1 and the stranded share is exact; the barrier gives the values of the 2026-12-20 table (0, −0.69, −2.30, −3.30, −13.3, −43.3 at 0, 0.5, 0.9, 1, 2, 5% stranded).</p>
+<p>Morning test retrained (the same settings as Section 4, 10 epochs, about 19 s an epoch) and evaluated on the test dates with the trace:</p>
+<table>
+  <tr><th></th><th>Old score (Section 4)</th><th>2026-12-20 objective + full-battery rule</th></tr>
+  <tr><td>Riders served (SR)</td><td>3.2% (619 matched)</td><td><b>37.2%</b> (7,302 matched)</td></tr>
+  <tr><td>Trips per vehicle (shuttle, car, scooter)</td><td>0.3, 1.2, 0.1</td><td>5.2, 11.4, 7.0</td></tr>
+  <tr><td>Vehicles parked at a site for good</td><td>92%, 92%, 100%</td><td>8%, 0%, 1%</td></tr>
+  <tr><td>Go-charge or swap at a full battery</td><td>6,089 decisions</td><td>0 (the rule)</td></tr>
+  <tr><td>Share of cars sent to charge per step</td><td>0.72 → 1.00</td><td>0.77 at 06:00, then 0.16–0.37</td></tr>
+  <tr><td>Empty km (E); km per rider served</td><td>—</td><td>22.3%; 2.88 km</td></tr>
+  <tr><td>Stranded at 10:00</td><td>none (could not happen)</td><td>5 scooters (0.7% of the fleet, under ε = 1%), 5 riders</td></tr>
+</table>
+<p>Riders matched per step: 158, 190, 450, 570, 657, 729, 990, 984, 1006, 724, 447, 397, against 255 … 3,145 requests at the 08:20–09:00 peak. Shuttles still charge often (7.1 times per vehicle in 4 hours; 39–87% of them sent per step): 7.2 kW gives only 4.4 km a step. Next: try λ = 0.25 and 1, and decide on a charging cost (gap 12.4).</p>
+<p>Results (git-ignored): <code>mel_mfc_training/morning_service_objective_k025</code>, <code>mel_mfc_eval_fleet/morning_eval_objective_trace_objective_k025</code> with <a href="http://xuns-macbook-pro.tail559b4c.ts.net:8089/morning_eval_objective_trace_objective_k025/trajectory_viewer.html">its trajectory viewer</a> (a "stranded" status added).</p>
+<h3>Reverted</h3>
+<p>The policy itself did not learn: its P(go-charge) was about 1.00 for every type, battery level and step; the gain came from the full-battery rule (a full vehicle cannot go, so it serves; below 80% it always goes). The build was also larger than needed: about 175 lines, half of them beyond the agreed design (the old score kept runnable behind a switch, an exact stopping point when a battery runs out in evaluation, stranding on the way to a swap hub). The code and configs were reverted to <code>a3df53d</code>; to be rebuilt smaller.</p>
+<p>The viewer page: the map now loads through the tailnet link (port 8089, serving <code>mel_mfc_eval_fleet</code>); OpenStreetMap blocks tiles for a page opened as a local file, and CARTO asks for an API key.</p>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-20): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>

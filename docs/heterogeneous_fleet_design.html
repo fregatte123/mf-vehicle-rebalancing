@@ -1,4 +1,9 @@
 <!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-19): Section 4e, policy groups and the policy run only on rows holding vehicles. -->
+<!-- Xun Li let Claude modify (2026-12-19): Section 4e updated to what was built (drive at most one step towards the site, charge for the rest of the step). -->
+<!-- Xun Li let Claude modify (2026-12-19): new Section 4e (planned charging design), pointers from 3a and 12.1. -->
+<!-- Xun Li let Claude modify (2026-12-19): Section 3a: one charging power per type at every station. -->
+<!-- Xun Li let Claude modify (2026-12-19): Section 3a records the charging stations the model uses (21 car, 19 shuttle, 24/7, no queue). -->
 <!-- Xun Li let Claude modify (2026-12-15): new file, design of the three-population feeder fleet (shuttle, car, e-scooter)
      with seats as supply, battery swap and log-barrier constraints, compared with Jusup et al. (2026). -->
 <!-- Xun Li let Claude modify (2026-12-16): matching rewritten. 5-min batches inside the 20-min step, pickup groups, one vehicle
@@ -19,6 +24,17 @@
      fleet size, but m_t comes from the actual vehicles), training over fleet-to-demand ratios and fleet compositions. -->
 <!-- Xun Li let Claude modify (2026-12-18): Section 12.1 adds the two charging scenarios for cars and shuttles (chargers at the
      57 rail stations, or today's public fast chargers), with the literature, the data and the overlay check. -->
+<!-- Xun Li let Claude modify (2026-12-18): new Section 12.7, swap over-use grows as the fleet shrinks (the training model
+     misprices the swap's opportunity cost), with the fleet-ratio evaluations and the diagnosis to run. -->
+<!-- Xun Li let Claude modify (2026-12-18): new Section 4c, the math of charging for every type with a battery and of the
+     switch charging: rule | policy, as built; a status line in 12.1. -->
+<!-- Xun Li let Claude modify (2026-12-18): Section 4c and the 12.1 status updated: two switches (battery, charging),
+     no forced trip with charging: policy, and the trip and move checks in training and evaluation. -->
+<!-- Xun Li let Claude modify (2026-12-18): Section 4c: battery bands narrow near empty and wider above (a 15-km safety
+     band, geometric widths, one edge snapped to 20%), the safety band and the rule band, and the band-based formulas. -->
+<!-- Xun Li let Claude modify (2026-12-18): new Section 4d, the system dynamics step by step, as built vs the paper. -->
+<!-- Xun Li let Claude modify (2026-12-19): new Section 3a, the vehicle configuration selected for the Melbourne scenario
+     (measured and claimed), linked to docs/av_type_selection.html for the evidence. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -151,6 +167,31 @@
   <tr><td>Recharging</td><td>overnight (not modelled)</td><td>overnight (not modelled)</td><td>swap at the nearest station, \(\tau_s = 1\) step (20 min)</td></tr>
   <tr><td>Fleet size \(L_k\)</td><td colspan="3">a setting (fleet mix), compared as scenarios</td></tr>
 </table>
+
+<h3 id="sec-3a">3a. Selected configuration (Melbourne scenario, 2026-12-19)</h3>
+<p>The values below replace the assumed ones in the table above. Each value, its derivation and the highlighted evidence are in
+<a href="av_type_selection.html">AV type selection for the Melbourne scenario: results and evidence</a>.</p>
+<p><b>Measured scenario</b> (vehicles as they run today; the main scenario), <code>--fleet_ratio 0.25</code> (750 vehicles):</p>
+<pre style="background:#f6f8fa;border:1px solid var(--line);border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:12.5px"><code>fleet:
+  types:
+    shuttle: {vehicles: 38,  speed_empty: 11, speed_loaded: 11, range_km: 60,  battery_layers: 20,  charge: {kwh: 33, kw: 7.2}}  # Navya Arma/Autonom
+    car:     {vehicles: 481, speed_empty: 25, speed_loaded: 25, range_km: 330, battery_layers: 110, charge: {kwh: 85, kw: 70}}   # Jaguar I-PACE robotaxi
+    scooter: {vehicles: 231, speed_empty: 9,  speed_loaded: 9,  range_km: 30,  battery_layers: 10}                               # shared e-scooter, swap
+  battery: true
+  swap_steps: 1
+  charging: policy        # or rule
+  reserve_km: 5
+  charge_at: 0.2
+  charge_to: 0.8
+  trips_per_step: 2</code></pre>
+<p><b>Claimed scenario</b> (makers' figures; other settings as above):</p>
+<pre style="background:#f6f8fa;border:1px solid var(--line);border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:12.5px"><code>fleet:
+  types:
+    shuttle: {vehicles: 38,  speed_empty: 25, speed_loaded: 25, range_km: 290, battery_layers: 97,  charge: {kwh: 114, kw: 60}}  # Holon
+    car:     {vehicles: 481, speed_empty: 25, speed_loaded: 25, range_km: 470, battery_layers: 157, charge: {kwh: 85, kw: 100}}  # I-PACE, WLTP
+    scooter: {vehicles: 231, speed_empty: 20, speed_loaded: 20, range_km: 60,  battery_layers: 20}                                # Lime ~1 kWh pack</code></pre>
+<p><b>Charging stations</b> (charging scenario 2, today's public network; both scenarios): robotaxis use <b>21</b> public CCS2 fast-charging stations and shuttles <b>19</b> of them, each with a 32 A socket added; e-scooters swap batteries at hubs at the rail stations. No Tesla sites. <b>Simplification:</b> every station is open 24/7 and has no queue, and each type charges at one power at every station (robotaxi 70 kW, shuttle 7.2 kW; the <code>charge.kw</code> values above). The station list, the opening hours found and the suitability checks are in Section 5 of <a href="av_type_selection.html">the AV type selection doc</a> (<code>docs/evidence/C13_charger_suitability_study_area.csv</code>, columns <code>model_car</code> and <code>model_shuttle</code>). How the model uses them: <a href="#sec-4e">Section 4e</a>.</p>
+<p class="muted">The measured scenario is in the three fleet configs under <code>configs/</code> (2026-12-19); the claimed one is not.</p>
 
 <h2>4. Formulas: paper vs proposed</h2>
 <p class="muted">How to read: in the Proposed column, <mark class="d">highlighted</mark> parts are exactly what differs from the paper; anything not highlighted is the same as the paper. <span class="tag new">NEW</span> rows have no counterpart in the paper (shaded green). The grey line under each cell says the change in words. <b>Code part</b> says which part of the code the row changes: <span class="part p1">1 Matching</span> (matching simulators and the training OT), <span class="part p2">2 Objective</span> (reward, constraints, barriers) and <span class="part p3">3 Env &amp; policy</span> (state, movement, actions). The last column defines the symbols used in that row (paper and proposed); all symbols are also listed in Section 5. <b>Distribution or count</b> says what kind of quantity the row works with: a <i>distribution</i> is shares of a fleet (summing to 1, or to the available share); a <i>count</i> is an absolute number (vehicles, seats, riders). <span class="dkb dc">distribution → count</span> marks rows where the paper used shares of the fleet and the proposal uses counts; <span class="dkb dd">distribution (same)</span> rows still use distributions; "–" rows are about single vehicles, rules or settings. The mean-field state itself stays a distribution for every type.</p>
@@ -376,6 +417,277 @@
       <td>\(-10\) when \(h \le C\) (the log of a non-positive number is replaced by \(-10\), which has no gradient)</td></tr>
 </table>
 
+<h2>4c. Charging for every type, and who decides: before vs now</h2>
+<!-- Xun Li let Claude modify (2026-12-18): new section, the math of charging for every type with a battery as built in
+     adapters/mel_simulator.py: two switches (battery, charging), the trip and move checks, and battery bands that are
+     narrow near empty and wider above. -->
+<p class="muted">Built on 2026-12-18 (Section 12.1, scenario 1: a charger at every rail station). <b>Before</b> is the scooter-only battery of Sections 3 and 4 (the rows marked "(sc)"); <b>Now</b> is what the code does for every type with a battery, with the differences <mark class="d">highlighted</mark>. A type with a range \(R_k &gt; 0\) has a battery; in the base fleet configs that is now all three types. A config without car and shuttle ranges (such as the generated fleet-ratio configs) gives the scooter-only battery of Section 4, except that the reserve rule no longer stops a scooter within a step.</p>
+<p><b>Two switches</b>, the same in training and evaluation: <code>battery</code> (<code>false</code>: no battery for any type) and, with a battery, <code>charging</code> (<code>rule</code>: the simulator sends a vehicle to the station; <code>policy</code>: only the policy does). The trip and move checks are physics, not a choice: they are on whenever there is a battery.</p>
+<p><b>Battery bands: narrow near empty, wider above.</b> The training model cannot follow each vehicle's km, so it splits every range into bands and keeps one mean field per type and band. With equal bands a car's band 0 is 0–94 km; the model only knows "somewhere in 0–94 km" and, to stay safe, treats the whole band as empty: a car with 90 km could take no trip, could not move and counted as at its reserve, while the evaluation (exact km) let it serve. So the bands follow where decisions matter. <b>Band 0 is the safety band</b>: just enough to reach a station, the farthest station (8.3 km) plus \(d_{\mathrm{res}} = 5\) km, rounded up to 15 km. Above it each band is wider than the last by a fixed ratio \(r\), so the bands fill the range: fine resolution near empty (safety, trip feasibility, when to charge), coarse near full (300 or 450 km makes little difference). One edge is then snapped to 20% of the range, so the rule's threshold is a band edge.</p>
+\[e^k_0 = 0, \qquad e^k_{b+1} - e^k_b = s\, r_k^{\,b}, \qquad s\, \frac{r_k^{B_k} - 1}{r_k - 1} = R_k \qquad (s = 15 \text{ km},\ B_k = 6)\]
+<table>
+  <tr><th>Type</th><th>\(r_k\)</th><th>Geometric edges (km)</th><th>Snapped edges, in the configs (km)</th><th>As share of the range</th></tr>
+  <tr><td>car (470 km)</td><td>1.68</td><td>0 · 15 · 40 · 82 · 153 · 271 · 470</td><td>0 · 15 · 40 · <b>94</b> · 153 · 271 · 470</td><td>0 · 3% · 9% · <b>20%</b> · 33% · 58% · 100%</td></tr>
+  <tr><td>shuttle (290 km)</td><td>1.47</td><td>0 · 15 · 37 · 69 · 117 · 187 · 290</td><td>0 · 15 · 37 · <b>58</b> · 117 · 187 · 290</td><td>0 · 5% · 13% · <b>20%</b> · 40% · 65% · 100%</td></tr>
+  <tr><td>scooter (30 km)</td><td>1 (equal)</td><td colspan="2">0 · 5 · 10 · 15 · 20 · 25 · 30 (unchanged: a 30-km battery is mostly used up in a day, and every 5 km matters)</td><td>0 · 17% · … · 100%</td></tr>
+</table>
+<p>A car with 90 km is now in band 2 (40–94 km): its lower edge, 40 km, passes the trip check (a trip needs 3.6 km on average) and the move check, and it is not at its reserve; only band 0 (below 15 km) cannot serve. The top band's middle is close to the 80% a charge stops at (car 370 km, 79%; shuttle 238 km, 82%). Equal bands remain the default (<code>battery_layers</code>), so a config without <code>battery_edges_km</code> gives exactly the results it gave before.</p>
+<table>
+  <tr><th style="width:13%">Element</th><th style="width:8%">Code part</th><th style="width:22%">Before (scooters only)</th><th style="width:33%">Now (every type with a battery)</th><th>Symbols</th></tr>
+
+  <tr><td class="el">Types with a battery<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>\(\{\mathrm{sc}\}\), \(B = 6\) layers of 5 km</td>
+      <td>\(\mathcal K_B = \{k : R_k &gt; 0\} = \{\hl{\mathrm{sh}, \mathrm{ca}}, \mathrm{sc}\}\), \(\hl{B_k}\) bands per type with \(\hl{\text{edges } e^k_0 &lt; \dots &lt; e^k_{B_k}}\): band \(b\) holds \([e^k_b,\ e^k_{b+1})\) km; sh, ca 6 bands (narrow near empty), sc 6 equal bands of 5 km; \(\mathcal K_B = \varnothing\) with <code>battery: false</code>
+      <div class="why">cars and shuttles get a battery too; the bands are set per type (above), so band 0 is a 15-km safety band and not 0–94 km</div></td>
+      <td class="sy">\(\mathcal K_B\): types with a battery<br>\(R_k\): range of a full battery<br>\(B_k\): battery bands of type \(k\)<br>\(e^k_b\): lower edge of band \(b\) (\(e^k_0 = 0\), \(e^k_{B_k} = R_k\))</td></tr>
+
+  <tr><td class="el">Vehicle state<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>\(s = (x, y)\) for sh, ca; \(s = (x, y, b, w)\) for sc</td>
+      <td>\(s = (x, y, b, w)\) for \(\hl{\text{every } k \in \mathcal K_B}\), \(b \in \{0, \dots, \hl{B_k} - 1\}\) its band
+      <div class="why">the same four-part state for every type with a battery</div></td>
+      <td class="sy">\((x, y)\): position<br>\(b\): battery band (0 lowest)<br>\(w\): countdown, steps until back in service (0 = in service)</td></tr>
+
+  <tr><td class="el">Safety band and rule band<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span><br><span class="part p2">2 Objective</span></td>
+      <td>one reserve layer \(b_{\min}(z) = \left\lceil \dfrac{d_{\mathrm{st}}(z)\, B}{R_{\mathrm{sc}}} \right\rceil\); a scooter at \(b \le b_{\min}(z)\) always goes, and takes no more trips within a step</td>
+      <td>safety band: \(b^{\hl{k}}_{\min}(z) = \max\{\, b : \hl{e^k_b} &lt; d_{\mathrm{st}}(z) + \hl{d_{\mathrm{res}}} \,\}\)<br>\(\hl{\text{rule band}}\): \(\hl{b^k_{\mathrm{rule}}(z) = \max\{\, b : e^k_b &lt; \max\big(f_{\mathrm{go}}\, R_k,\ d_{\mathrm{st}}(z) + d_{\mathrm{res}}\big) \,\}}\)
+      <div class="why">the safety band (can only reach a station) is what the battery reserve \(\phi_t\) and the seat coverage leave out, in both modes; the rule band is what <code>charging: rule</code> sends. Cars and shuttles: safety band 0 (below 15 km), rule bands 0–2 (below 94 km and 58 km, the 20% edge). Scooters: both the same bands as before (\(d_{\mathrm{res}} = 5\) km). Neither stops a vehicle within a step: the trip check does that job</div></td>
+      <td class="sy">\(b^k_{\min}(z)\): safety band of type \(k\) in cell \(z\)<br>\(b^k_{\mathrm{rule}}(z)\): highest band the rule sends<br>\(d_{\mathrm{st}}(z)\): distance to the nearest station<br>\(f_{\mathrm{go}}\): share of the range at which the rule sends a vehicle (0.2)<br>\(d_{\mathrm{res}}\): reserve distance (5 km)</td></tr>
+
+  <tr><td class="el">Who sends a vehicle (switch <code>charging</code>)<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>sc: \(\mathrm{go} = \mathbf 1[b \le b_{\min}(z)] \ \vee\ \mathrm{draw}(p_S)\); sh, ca: never</td>
+      <td class="newrow">rule: \(\mathrm{go} = \mathbf 1[b \le \hl{b^k_{\mathrm{rule}}(z)}]\)<br>policy: \(\mathrm{go} = \mathrm{draw}(p_S)\), \(\hl{\text{no forced trip}}\)<br>for every \(k \in \mathcal K_B\), at the start of a step
+      <div class="why">rule: the simulator decides; policy: the policy alone decides, so a low vehicle can still take a trip that ends near a station (a first-mile rider to the rail station) and then charge there. Safety comes from the trip and move checks in both modes, and the policy is guided by \(\beta_B\)</div></td>
+      <td class="sy">\(\mathrm{go}\): the vehicle leaves for the station this step<br>\(\mathbf 1[\cdot]\): 1 if true, else 0<br>\(\mathrm{draw}(p_S)\): true with probability \(p_S\)<br>\(p_S\): the policy's go-swap probability</td></tr>
+
+  <tr><td class="el">What the policy sees (switch <code>charging</code>)<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>\(\pi_\theta\big(s, e_k, \tfrac{b}{B - 1}, \{\mu^{k,b}_t\}_b, \delta_t, t\big)\), battery for sc only</td>
+      <td class="newrow">policy: \(\pi_\theta\big(s, e_k, \hl{\lambda^k_b}, \{\mu^{k,b}_t\}_b, \delta_t, t\big)\), \(\hl{\lambda^k_b = \dfrac{m^k_b - m^k_0}{m^k_{B_k - 1} - m^k_0}}\)<br>rule: \(\pi_\theta\big(s, e_k, \hl{1}, \hl{\textstyle\sum_b \mu^{k,b}_t}, \delta_t, t\big)\), \(p_S\) ignored
+      <div class="why">the policy sees a battery level, the band's middle scaled from 0 to 1 (with unequal bands the band number would mislead; for equal bands \(\lambda^k_b = b/(B-1)\), as before). With the rule the policy is blind to the battery: every vehicle looks full and each type's mean field is its total (put in its top band's slot, so the network has the same size in both modes)</div></td>
+      <td class="sy">\(\lambda^k_b\): battery level the policy sees for band \(b\)<br>\(m^k_b = (e^k_b + e^k_{b+1})/2\): the band's middle<br>\(\pi_\theta\): policy network<br>\(e_k\): one-hot type<br>\(\mu^{k,b}_t\): type \(k\)'s share in service on band \(b\), per cell<br>\(\delta_t\): demand (requests ÷ \(L\))</td></tr>
+
+  <tr><td class="el">Trip check (matching)<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p1">1 Matching</span></td>
+      <td>evaluation only, scooters only: \(\ell_{\mathrm{pick}} + \ell_{\mathrm{trip}} + d_{\mathrm{st}}(z_{\mathrm{drop}}) \le \mathrm{soc}_i\); training: none</td>
+      <td>evaluation, each request–vehicle pair: \(\ell_{\mathrm{pick}} + \ell_{\mathrm{trip}} + d_{\mathrm{st}}(z_{\mathrm{drop}}) \le \mathrm{soc}_i\) for \(\hl{\text{every vehicle with a battery}}\)<br>\(\hl{\text{training}}\), each band and cell: offered to the matching only if \(\hl{e^k_b \ge \ell_{\mathrm{pick}} + \bar\ell(z) + \bar d(z)}\), with \(\bar\ell(z) = \sum_{z'} \mathrm{OD}_t(z, z')\, \ell(z, z')\), \(\bar d(z) = \sum_{z'} \mathrm{OD}_t(z, z')\, d_{\mathrm{st}}(z')\)
+      <div class="why">a vehicle takes a trip only if it can still reach a station afterwards; the same formula in both, with exact values in evaluation and means over the OD matrix in training. Training uses the band's lower edge, so it is cautious, but only in the narrow safety band: band 0 of every type takes no trips there, all other bands of cars and shuttles may serve every cell, scooter band 1 (5–10 km) 91% of the demand (a trip needs 3.6 km on average, demand-weighted). A band that fails waits (idle)</div></td>
+      <td class="sy">\(\ell_{\mathrm{pick}},\ \ell_{\mathrm{trip}}\): pickup and trip distance (training: \(\ell_{\mathrm{pick}}\) = one cell, 0.56 km)<br>\(z_{\mathrm{drop}}\): drop-off cell<br>\(\mathrm{soc}_i\): km left in vehicle \(i\)'s battery<br>\(e^k_b\): the band's lower edge, the least km left on it<br>\(\mathrm{OD}_t(z, z')\): share of trips from \(z\) to \(z'\) at step \(t\)<br>\(\ell(z, z')\): distance between the cell centres</td></tr>
+
+  <tr><td class="el">Move check (repositioning)<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>–</td>
+      <td class="newrow">a move from \(s\) to \(s'\) is allowed only if \(\lVert s' - s\rVert\, \ell_{\mathrm{side}} + d_{\mathrm{st}}(z(s')) \le \mathrm{soc}_i\) (evaluation) or \(\le e^k_b\) (training, where \(p_R\) is set to 0 otherwise)
+      <div class="why">a vehicle never repositions so far that it could not reach a station; a move that fails is cancelled and the vehicle stays available</div></td>
+      <td class="sy">\(s,\ s'\): position before and after the move<br>\(\ell_{\mathrm{side}}\): map side (13.9 km)<br>\(z(s')\): the cell of \(s'\)<br>\(p_R\): the policy's reposition probability</td></tr>
+
+  <tr><td class="el">Steps out of service<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>\(N^{\mathrm{swap}}(z) = \left\lceil \dfrac{d_{\mathrm{st}}(z)}{v^0_{\mathrm{sc}}\, \Delta t} \right\rceil + \tau_s\)</td>
+      <td>\(N_k(\hl{b}, z) = \left\lceil \dfrac{d_{\mathrm{st}}(z)}{v^0_k\, \Delta t} \right\rceil + \begin{cases} \tau_s &amp; \text{swap (sc)} \\ \hl{\left\lceil \dfrac{\max\big(0,\ f_{\mathrm{to}} - m^k_b / R_k\big)\, E_k}{P_k\, \Delta t} \right\rceil} &amp; \hl{\text{plug-in (sh, ca)}} \end{cases}\)<br>the countdown starts at \(w = N_k(b, z) - 1\)
+      <div class="why">a plug-in charge lasts from the band's middle \(m^k_b\) up to \(f_{\mathrm{to}}\) at a constant power, so it depends on the band the vehicle was sent from. From band 0: car 1 drive + 2 charge steps, shuttle 1 + 3</div></td>
+      <td class="sy">\(N_k(b, z)\): steps out of service, counting the step of the decision<br>\(v^0_k\): speed driving empty<br>\(\Delta t\): step length (20 min)<br>\(\tau_s\): swap time (1 step)<br>\(f_{\mathrm{to}}\): share of the range a charge stops at (0.8)<br>\(E_k\): battery (kWh)<br>\(P_k\): charger power (kW)</td></tr>
+
+  <tr><td class="el">Back in service<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>\(w' = 0 \Rightarrow b' = B - 1\) (full), at \(\psi(z)\)</td>
+      <td>\(w' = 0 \Rightarrow b' = \hl{b^{\mathrm{back}}_k}\), at \(\psi(z)\); \(b^{\mathrm{back}}_k = B_k - 1\) (swap) or \(\hl{\max\{\, b : e^k_b \le f_{\mathrm{to}}\, R_k \,\}}\), the band holding 80% (plug-in; the top band for cars and shuttles)
+      <div class="why">a swap comes back full, a charge at 80% (evaluation: \(\hl{f_{\mathrm{to}} R_k}\) km left; a vehicle sent above 80% also comes back at 80%)</div></td>
+      <td class="sy">\(w'\), \(b'\): countdown and battery band at the next step<br>\(\psi(z)\): nearest station<br>\(b^{\mathrm{back}}_k\): the band a vehicle comes back on</td></tr>
+
+  <tr><td class="el">Countdown of the mass (training)<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>the scooters sent from \(z\) wait \(N^{\mathrm{swap}}(z) - 1\) steps at \(\psi(z)\)</td>
+      <td>the mass sent from \(z\) on \(\hl{\text{each band } b}\), \(\mu^{k,b}_t(z)\, g\), waits \(N_k(\hl{b}, z) - 1\) steps at \(\psi(z)\), then joins \(\mu^{k,\, b^{\mathrm{back}}_k}\)
+      <div class="why">each band is queued on its own, because a charge's length depends on the band</div></td>
+      <td class="sy">\(\mu^{k,b}_t(z)\): type \(k\)'s share in service in \(z\) on band \(b\)<br>\(g\): the share sent: \(p_S\) (policy) or \(\mathbf 1[b \le b^k_{\min}(z)]\) (rule)</td></tr>
+
+  <tr><td class="el">Battery while driving<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>\(q = \ell\, B / R_{\mathrm{sc}}\)</td>
+      <td>the mass on band \(b\), \(\hl{\text{spread evenly over } [e^k_b, e^k_{b+1})}\), shifts down by \(\ell\); the share landing on band \(j\):<br>\(\hl{\omega_{b \to j} = \dfrac{\big|\,[e^k_b - \ell,\ e^k_{b+1} - \ell) \cap [e^k_j, e^k_{j+1})\,\big|}{e^k_{b+1} - e^k_b}}\), below 0 counted in band 0
+      <div class="why">works for bands of any width; for equal bands it is the split of Section 4 (\(\lfloor q \rfloor\) or \(\lfloor q \rfloor + 1\) layers down, \(q = \ell B / R\)). Narrow low bands empty quickly, wide high bands slowly</div></td>
+      <td class="sy">\(\ell\): distance driven in the step<br>\(\omega_{b \to j}\): share of band \(b\)'s mass that lands on band \(j\)<br>\(|\cdot|\): length of an interval</td></tr>
+
+  <tr><td class="el">Battery reserve<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p2">2 Objective</span></td>
+      <td>\(\phi_t = \sum_z \sum_{b \le b_{\min}(z)} \mu^{\mathrm{sc}}_{t+1}(z, b, 0) \le \varepsilon\)</td>
+      <td>\(\phi_t = \hl{\dfrac{1}{|\mathcal K_B|} \sum_{k \in \mathcal K_B}} \sum_z \sum_{b \le b^{\hl{k}}_{\min}(z)} \mu^{\hl{k}}_{t+1}(z, b, 0) \le \varepsilon\)
+      <div class="why">the share in the safety band, averaged over the types with a battery (with scooters only, the same as before). With <code>charging: policy</code> this soft constraint is what steers the policy to charge in time; the seat coverage leaves out the vehicles in their safety band of every type, as it did for scooters</div></td>
+      <td class="sy">\(\phi_t\): share of in-service vehicles in their safety band<br>\(\varepsilon\): its limit (5%)<br>\(|\mathcal K_B|\): number of types with a battery</td></tr>
+</table>
+
+<p><b>Settings</b> (the three base fleet configs; scenario 1, chargers at the rail stations):</p>
+<table>
+  <tr><th>Type</th><th>\(R_k\)</th><th>Band edges (km)</th><th>At the station</th><th>The rule sends it below</th><th>Out of service, sent from band 0</th></tr>
+  <tr><td>shuttle</td><td>290 km</td><td>0 · 15 · 37 · 58 · 117 · 187 · 290</td><td>plug in: \(E_k = 115\) kWh, \(P_k = 115\) kW, to 80%</td><td>58 km (20%)</td><td>4 steps</td></tr>
+  <tr><td>car</td><td>470 km</td><td>0 · 15 · 40 · 94 · 153 · 271 · 470</td><td>plug in: \(E_k = 85\) kWh, \(P_k = 100\) kW, to 80%</td><td>94 km (20%)</td><td>3 steps</td></tr>
+  <tr><td>scooter</td><td>30 km</td><td>0 · 5 · 10 · 15 · 20 · 25 · 30</td><td>swap, \(\tau_s = 1\) step, back full</td><td>10–15 km (distance + 5 km)</td><td>2–4 steps (drive + swap)</td></tr>
+</table>
+<p>with \(f_{\mathrm{go}} = 0.2\), \(f_{\mathrm{to}} = 0.8\), \(d_{\mathrm{res}} = 5\) km, <code>battery: true</code> and <code>charging: policy</code>; the edges are <code>battery_edges_km</code> per type. The flags <code>--battery off</code> and <code>--charging rule</code> write a config with the other setting (run names <code>…_battery-off</code>, <code>…_charge-rule</code>).</p>
+
+<p><b>Ablation:</b> three arms with the same demand, fleet and objective: <code>battery: false</code> (no battery, an upper bound on service); <code>charging: rule</code> (what charging costs when the simulator decides); <code>charging: policy</code> (what it is worth to let the policy plan it, including "serve a rider to the station, then charge"). Both battery arms have the same trip and move checks. Train and evaluate each arm with the same settings: the network has the same size in both charging modes, so a mismatch would not raise an error.</p>
+<p><b>Not built yet</b> (Section 12.1): a partial charge the policy chooses (the unplug action and slower charging above 80%), plug limits per station, scenario 2 (today's public fast chargers), and a cost per swap or charge (Section 12.4).</p>
+
+<h2>4d. System dynamics step by step: proposed vs paper</h2>
+<!-- Xun Li let Claude modify (2026-12-18): new section, one step of the training dynamics as built (MelFleetModel.train_step
+     in adapters/mel_simulator.py) next to the paper's (VehicleRepositioningSimultaneous.step), differences highlighted. -->
+<p class="muted">One step of the mean-field dynamics, \(t \to t+1\), in the order the code runs it. <b>Proposed</b> is what the training model does as built (<code>MelFleetModel.train_step</code> in <code>adapters/mel_simulator.py</code>), with the differences <mark class="d">highlighted</mark>; <b>Paper</b> is Jusup et al. (2026) as coded (<code>VehicleRepositioningSimultaneous.step</code>). Where Sections 4 and 4c describe a design that is not built yet (the capacitated OT with a pickup cost, riders' own destinations in training), this section follows the code. A type without a battery has no band (\(b = \varnothing\)) and skips every battery step. With one type, <code>battery: false</code> and one trip per step, the proposed dynamics are the paper's except for the move scaled by \(r_k\).</p>
+<table>
+  <tr><th style="width:12%">Step</th><th style="width:40%">Proposed (as built)</th><th style="width:26%">Paper (Jusup et al. 2026)</th><th>Symbols</th></tr>
+
+  <tr><td class="el">1. State</td>
+      <td>\(\mu^{\hl{k,b}}_t(z)\): share of type \(k\)'s fleet in service in cell \(z\) on \(\hl{\text{band } b}\); \(\hl{Q^k_t(w, z)}\): share at a station \(z\), \(\hl{w}\) steps before it is back
+      <div class="why">one mean field per type and battery band, plus a queue of the vehicles swapping or charging</div></td>
+      <td>\(\mu_t(z)\): share of the fleet in cell \(z\)</td>
+      <td class="sy">\(k\): vehicle type<br>\(b\): battery band<br>\(z\): cell<br>\(w\): steps until back in service<br>\(Q^k_t(w, z)\): the queue</td></tr>
+
+  <tr><td class="el">2. Policy</td>
+      <td>for every cell's point \(s_z\) and every \(\hl{(k, b)}\): \((a, \hl{p_S}, p_R) = \pi_\theta\big(s_z, \hl{e_k, \lambda^k_b}, \hl{\{\mu^{k,b}_t\}}, \delta_t, t\big)\)
+      <div class="why">+ the type and the battery level as inputs, the mean field per type and band, and a go-swap probability; with <code>charging: rule</code> the battery is hidden (\(\lambda = 1\), mean field per type) and \(p_S\) is ignored</div></td>
+      <td>\((a, p) = \pi_\theta(s_z, \mu_t, \delta_t, t)\)</td>
+      <td class="sy">\(s_z\): the cell's representative point<br>\(a\): move<br>\(p,\ p_R\): reposition probability<br>\(p_S\): go-swap probability<br>\(e_k\): one-hot type<br>\(\lambda^k_b\): battery level of band \(b\)<br>\(\delta_t\): demand (requests ÷ \(L\))</td></tr>
+
+  <tr><td class="el">3. Repositioning target</td>
+      <td>\(s'_z = \mathrm{clip}\!\big(s_z + \hl{r_k\, a / \max(1, \lVert a \rVert)}\big)\)
+      <div class="why">\(a\) is a fraction of the type's maximum distance in one step</div></td>
+      <td>\(s'_z = \mathrm{clip}(s_z + a)\)</td>
+      <td class="sy">\(r_k = v^0_k \Delta t / \ell_{\mathrm{side}}\): maximum move per step, share of the map side</td></tr>
+
+  <tr><td class="el">4. Sent to swap or charge</td>
+      <td>\(\hl{g^{k,b}(z) = p_S}\) (<code>charging: policy</code>) or \(\hl{\mathbf 1[b \le b^k_{\mathrm{rule}}(z)]}\) (<code>charging: rule</code>); \(0\) without a battery</td>
+      <td>–</td>
+      <td class="sy">\(g^{k,b}(z)\): share sent to the station<br>\(b^k_{\mathrm{rule}}(z)\): rule band (Section 4c)</td></tr>
+
+  <tr><td class="el">5. Move check</td>
+      <td>\(\hl{p_R \leftarrow p_R\, \mathbf 1\big[e^k_b \ge \lVert s'_z - s_z \rVert\, \ell_{\mathrm{side}} + d_{\mathrm{st}}(z(s'_z))\big]}\)
+      <div class="why">a band repositions only if it can still reach a station from where the move ends</div></td>
+      <td>–</td>
+      <td class="sy">\(e^k_b\): the band's lower edge<br>\(d_{\mathrm{st}}\): distance to the nearest station<br>\(z(s')\): the cell of \(s'\)</td></tr>
+
+  <tr><td class="el">6. Split of the mass</td>
+      <td>\(\mu^{S} = \hl{g}\, \mu^{k,b}_t\), \(\ \mu^{R} = \hl{(1 - g)}\, p_R\, \mu^{k,b}_t\), \(\ \mu^{A} = \hl{(1 - g)}(1 - p_R)\, \mu^{k,b}_t\)</td>
+      <td>\(\mu^R = p\, \mu_t\), \(\ \mu^A = (1 - p)\, \mu_t\)</td>
+      <td class="sy">\(\mu^S,\ \mu^R,\ \mu^A\): sent to the station, repositioned, available (per \(k, b\))</td></tr>
+
+  <tr><td class="el">7. Trip check</td>
+      <td>\(\hl{\mu^{H} = \mathbf 1\big[e^k_b &lt; \ell_{\mathrm{pick}} + \bar\ell(z) + \bar d(z)\big]\, \mu^{A}}\), \(\ \mu^{A} \leftarrow \mu^{A} - \mu^{H}\)
+      <div class="why">a band that cannot do the cell's mean trip and still reach a station is not offered to the matching; it waits</div></td>
+      <td>–</td>
+      <td class="sy">\(\mu^H\): held back (waits)<br>\(\ell_{\mathrm{pick}}\): pickup, one cell (0.56 km)<br>\(\bar\ell(z) = \sum_{z'} \mathrm{OD}_t(z, z')\, \ell(z, z')\): mean trip<br>\(\bar d(z) = \sum_{z'} \mathrm{OD}_t(z, z')\, d_{\mathrm{st}}(z')\)</td></tr>
+
+  <tr><td class="el">8. Matching</td>
+      <td>\(m_t = \mathrm{OT}\big(\hl{n \textstyle\sum_{k,b} \tfrac{L_k}{L}}\, \mu^{A,k,b},\ \hl{\tfrac{L_{\mathrm{data}}}{L}}\,\delta_t\big)\) (the paper's OT, solved by HiGHS); held fixed in the gradient
+      <div class="why">all types' available vehicles together, each making \(n\) trips per step; the demand rescaled to this fleet's size (factor 1 for the data's fleet; <code>--fleet_ratio</code>)</div></td>
+      <td>\(m_t = \mathrm{OT}(\mu^A_t, \delta_t)\); held fixed in the gradient</td>
+      <td class="sy">\(m_t(z)\): matched share of the available mass in \(z\)<br>\(n\): trips per vehicle per step (2)<br>\(L_k / L\): type \(k\)'s share of the fleet<br>\(L_{\mathrm{data}}\): the fleet size the data's demand is divided by (3,900)</td></tr>
+
+  <tr><td class="el">9. Repositioned mass</td>
+      <td>\(\sum_{b} \hl{\omega_{b \to b'}\big(\ell_{\mathrm{rep}}(z)\big)}\; \mathcal T_\sigma[s'](\mu^{R,k,b})\) onto band \(\hl{b'}\)
+      <div class="why">moves to the target with noise, as in the paper, and its battery drops by the move length</div></td>
+      <td>\(\mathcal T_\sigma[s'](\mu^R)\)</td>
+      <td class="sy">\(\mathcal T_\sigma[s'](\mu)(z') = \sum_z \mu(z)\, \Pr\big(s'_z + \xi \in z'\big)\): spread from the points \(s'\) with noise \(\xi\) (truncated Gaussian, \(\sigma\) ≈ 240 m)<br>\(\ell_{\mathrm{rep}}(z) = \lVert s'_z - s_z \rVert\, \ell_{\mathrm{side}}\)<br>\(\omega_{b \to b'}\): share of band \(b\) that lands on \(b'\) (Section 4c)</td></tr>
+
+  <tr><td class="el">10. Matched mass</td>
+      <td>\(\sum_b \hl{\omega_{b \to b'}\big(\bar\ell(z)\big)}\; \big(m_t\, \mu^{A,k,b}\big)\, \mathrm{OD}_t\) onto band \(\hl{b'}\)
+      <div class="why">to the trip destinations by the OD matrix, as in the paper; its battery drops by the cell's mean trip length</div></td>
+      <td>\((m_t\, \mu^A)\, \mathrm{OD}_t\)</td>
+      <td class="sy">\(\mathrm{OD}_t(z, z')\): share of the trips from \(z\) that end in \(z'\) at step \(t\)</td></tr>
+
+  <tr><td class="el">11. Idle mass</td>
+      <td>\(\mathcal T_\sigma[s]\big((1 - m_t)\, \mu^{A,k,b} \hl{+ \mu^{H,k,b}}\big)\), same band \(b\)
+      <div class="why">stays with noise, as in the paper; the held-back mass waits with it; idle vehicles use no battery</div></td>
+      <td>\(\mathcal T_\sigma[s]\big((1 - m_t)\, \mu^A\big)\)</td>
+      <td class="sy">\(s\): the cells' points (no move)</td></tr>
+
+  <tr><td class="el">12. Queue (swap or charge)</td>
+      <td>\(\hl{Q^k_{t+1}(w, \cdot) = Q^k_t(w + 1, \cdot) + \sum_b \sum_{z:\, N_k(b, z) - 1 = w} \mu^{S,k,b}(z)\ \text{at } \psi(z)}\), \(w \ge 1\)
+      <div class="why">the queue counts down; a vehicle sent from \(z\) on band \(b\) joins at its nearest station with \(N_k(b, z) - 1\) steps to go (drive, then swap or charge)</div></td>
+      <td>–</td>
+      <td class="sy">\(N_k(b, z)\): steps away (Section 4c)<br>\(\psi(z)\): nearest station</td></tr>
+
+  <tr><td class="el">13. Back in service</td>
+      <td>\(\hl{Q^k_t(1, \cdot) + \sum_b \sum_{z:\, N_k(b, z) = 1} \mu^{S,k,b}(z)\ \text{at } \psi(z)}\) onto band \(\hl{b^{\mathrm{back}}_k}\)
+      <div class="why">countdown 0: in service at the station, full (swap) or at 80% (plug-in)</div></td>
+      <td>–</td>
+      <td class="sy">\(b^{\mathrm{back}}_k\): the band it comes back on</td></tr>
+
+  <tr><td class="el">14. Next state</td>
+      <td>\(\mu^{\hl{k,b'}}_{t+1} = \text{(9)} + \text{(10)} + \text{(11)} + \hl{\text{(13)}}\) for every band \(b'\); the queue from (12)
+      <div class="why">the paper's three parts per type and band, plus the vehicles back from the station</div></td>
+      <td>\(\mu_{t+1} = \mu^R_{t+1} + \mu^M_{t+1} + \mu^C_{t+1}\) = (9) + (10) + (11)</td>
+      <td class="sy">\(\mu^R, \mu^M, \mu^C\): repositioned, matched, idle (paper)</td></tr>
+
+  <tr><td class="el">15. Fleet positions (for the paper's code)</td>
+      <td>\(\mu_{t+1} = \hl{\sum_k \tfrac{L_k}{L}\Big(\sum_b \mu^{k,b}_{t+1} + \sum_{w \ge 1} Q^k_{t+1}(w, \cdot)\Big)}\)
+      <div class="why">positions only, summed over types, bands and the queue, so the rest of the paper's code keeps working</div></td>
+      <td>\(\mu_{t+1}\)</td>
+      <td class="sy">–</td></tr>
+
+  <tr><td class="el">16. Evaluation</td>
+      <td>vehicle by vehicle (request-level simulator): the policy acts per vehicle with its band's battery level; each vehicle's exact km come off its battery, its band is read from the km, matched vehicles go to their riders' own destinations
+      <div class="why">no mean-field dynamics; the same rules (who goes, the checks, the countdown, the return) per vehicle</div></td>
+      <td>vehicle by vehicle, no battery</td>
+      <td class="sy">–</td></tr>
+</table>
+
+<h2 id="sec-4e">4e. Charging stations per type, charge length decided each step (built 2026-12-19)</h2>
+<!-- Xun Li let Claude modify (2026-12-19): new section, the planned charging design agreed on 2026-12-19 (not built yet):
+     a charging-site set per type, go-charge decided each step, and the distance to the nearest charger as a share of
+     the battery in the policy input. -->
+<p class="note"><b>Status (2026-12-19): built in <code>adapters/mel_simulator.py</code> and the fleet configs, not yet trained or evaluated.</b> <b>Now</b> is what the code did before (Sections 4c and 4d, scenario 1: every type charges or swaps at its nearest rail station, to a fixed 80%). <b>Planned</b> is the design agreed on 2026-12-19, with the minimum change: no new policy output, and only <code>adapters/mel_simulator.py</code>, the fleet configs and one station file change. Differences are <span style="background:moccasin">highlighted</span>.</p>
+<p><b>Four goals:</b> (1) each type has its own battery bands (already built: 3 km bands, so shuttle 20, car 110, scooter 10); (2) the policy decides when to charge and for how many steps, so a car need not charge to full; (3) cars and shuttles charge at real charging stations; (4) the policy network sees where the chargers are.</p>
+<table>
+  <tr><th style="width:12%">Element</th><th style="width:8%">Code part</th><th style="width:24%">Now (built)</th><th style="width:34%">Planned (now built)</th><th>Symbols</th></tr>
+
+  <tr><td class="el">Charging sites<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>one set for every type: the 57 rail stations \(\mathcal S_{\mathrm{st}}\); \(d_{\mathrm{st}}(z) = \min_{\sigma \in \mathcal S_{\mathrm{st}}} \lVert c_z - \sigma \rVert\), nearest station \(\psi(z)\)</td>
+      <td>\(\hl{\mathcal S^k}\) per type: \(\mathcal S^{\mathrm{ca}}\) = the 21 public CCS2 stations, \(\mathcal S^{\mathrm{sh}}\) = 19 of them (a 32 A socket added), \(\mathcal S^{\mathrm{sc}} = \mathcal S_{\mathrm{st}}\) (swap hubs);<br>\(\hl{d^k_{\mathrm{st}}(z)} = \min_{\sigma \in \hl{\mathcal S^k}} \lVert c_z - \sigma \rVert\), nearest station \(\hl{\psi_k(z)}\)
+      <div class="why">cars and shuttles charge where real fast chargers are (Section 3a and <a href="av_type_selection.html">the AV type selection doc</a>, Section 5); scooters keep swapping at the rail stations. Simplifications: every station is open 24/7, has no queue, and gives each type one power</div></td>
+      <td class="sy">\(\mathcal S^k\): charging sites of type \(k\)<br>\(c_z\): centre of cell \(z\)<br>\(d^k_{\mathrm{st}}(z)\): km to the nearest site of type \(k\)<br>\(\psi_k(z)\): that site's cell</td></tr>
+
+  <tr><td class="el">Safety band, rule band, trip and move checks<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p1">1 Matching</span><br><span class="part p2">2 Objective</span><br><span class="part p3">3 Env &amp; policy</span></td>
+      <td>\(b^k_{\min}(z) = \max\{\, b : e^k_b &lt; d_{\mathrm{st}}(z) + d_{\mathrm{res}} \,\}\); trip check \(\ell_{\mathrm{pick}} + \ell_{\mathrm{trip}} + d_{\mathrm{st}}(z_{\mathrm{drop}}) \le \mathrm{soc}_i\); move check \(\ell_{\mathrm{move}} + d_{\mathrm{st}}(z') \le e^k_b\)</td>
+      <td>the same formulas with \(d_{\mathrm{st}} \to \hl{d^k_{\mathrm{st}}}\): \(b^k_{\min}(z) = \max\{\, b : e^k_b &lt; \hl{d^k_{\mathrm{st}}(z)} + d_{\mathrm{res}} \,\}\), \(\ell_{\mathrm{pick}} + \ell_{\mathrm{trip}} + \hl{d^k_{\mathrm{st}}(z_{\mathrm{drop}})} \le \mathrm{soc}_i\), \(\ell_{\mathrm{move}} + \hl{d^k_{\mathrm{st}}(z')} \le e^k_b\); the rule band and the drive steps likewise
+      <div class="why">every place that asks "can it still reach a charger" uses its own type's sites; the barrier on the safety band is unchanged in form</div></td>
+      <td class="sy">\(d_{\mathrm{res}}\): reserve km (5)<br>\(z'\): the cell a move ends in<br>\(\ell_{\mathrm{move}}\): length of the move</td></tr>
+
+  <tr><td class="el">Policy input<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>\(\pi_\theta\big(s_z, e_k, \lambda^k_b, \{\mu^{k,b}_t\}, \delta_t, t\big)\)</td>
+      <td class="newrow">\(\pi_\theta\big(s_z, e_k, \lambda^k_b, \hl{f^k_{\mathrm{st}}(z)}, \{\mu^{k,b}_t\}, \delta_t, t\big)\), \(\quad \hl{f^k_{\mathrm{st}}(z) = \dfrac{d^k_{\mathrm{st}}(z)}{R_k}}\)
+      <div class="why">the share of a full battery needed to reach the nearest charger: the same unit as the battery level \(\lambda^k_b\) (both 0 to 1), so the network compares "battery left" with "battery needed" directly. A share, not km or a band count, because band widths and counts differ by type while a share means the same for every type. Values: car at most 6.1 / 330 ≈ 0.02 (the charger distance barely matters to a car), shuttle up to about 0.10, scooter up to about 0.13. One more input to the first layer of <code>MelFleetPolicy</code>; a station map in the encoder would not help, as it never changes between steps</div></td>
+      <td class="sy">\(f^k_{\mathrm{st}}(z)\): share of a full battery to reach the nearest charger<br>\(R_k\): range of a full battery<br>\(\lambda^k_b\): battery level of band \(b\) (0 to 1)</td></tr>
+
+  <tr><td class="el">Policy output<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>\((a_x, a_y, p_S, p_R)\) per (type, band, cell); \(p_S\) = go-swap: send the share \(p_S\) to the nearest station, where it waits a fixed countdown</td>
+      <td>\((a_x, a_y, p_S, p_R)\), \(\hl{\text{no new output}}\); for ca, sh \(p_S\) = \(\hl{\text{go-charge}}\): drive towards \(\psi_k(z)\) (at most \(v_k \Delta t\) this step) and, once there, \(\hl{\text{charge for the rest of the step}}\); for sc unchanged (go-swap)
+      <div class="why">the same output means "head for a charger" away from a site and "keep charging" at one, so the charge length needs no extra output</div></td>
+      <td class="sy">\(a_x, a_y\): move, a fraction of the type's maximum distance<br>\(p_S\): go-charge (go-swap for sc) share<br>\(p_R\): share of the rest that repositions</td></tr>
+
+  <tr><td class="el">Charging (training dynamics)<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>\(p_S\,\mu^{k,b}_t(z)\) joins the queue \(Q^k\) at \(\psi(z)\) with countdown \(w = \text{drive} + \left\lceil \dfrac{(f_{\mathrm{to}} - m^k_b/R_k)\,E_k}{P_k\,\Delta t} \right\rceil - 1\); back in service on the band holding \(f_{\mathrm{to}} R_k\) (80%)</td>
+      <td>\(\mu^{k,b'}_{t+1}(\hl{z^k_{\mathrm{go}}(z)}) \mathrel{+}= p_S\,\mu^{k,b}_t(z)\, \omega_k\big(b \to b' ;\ \hl{\Delta^k\, \ell^k(z)} - \min(d^k_{\mathrm{st}}(z),\ v_k \Delta t)\big)\), \(\quad \hl{\Delta^k = \dfrac{P_k\,\Delta t\,R_k}{E_k}}\), \(\quad \hl{\ell^k(z) = \max\!\big(0,\ 1 - \tfrac{d^k_{\mathrm{st}}(z)}{v_k \Delta t}\big)}\)<br>capped at \(f_{\mathrm{to}} R_k\) (a band at or above it gains nothing); not matched and not repositioned this step; in service again next step where it ended (the site, or part of the way there if it is farther than one step)<br>\(Q^k\) \(\hl{\text{only for sc}}\) (swap), and for every type with <code>charging: rule</code>
+      <div class="why">charging becomes a step-by-step move up the battery bands, through the existing exact band split (<code>shift</code>) run upward. One step of charging adds \(\Delta^{\mathrm{ca}}\) = 70 kW × 1/3 h × 330 / 85 ≈ 91 km (about 30 bands of 3 km) and \(\Delta^{\mathrm{sh}}\) = 7.2 × 1/3 × 60 / 33 ≈ 4.4 km (about 1.5 bands), less the share of the step spent driving. A car reaches its site within the step from every cell; a shuttle at 11 km/h (3.7 km a step) from 93% of cells; from the rest it ends part of the way there and the policy decides again. No drive countdown is needed</div></td>
+      <td class="sy">\(z^k_{\mathrm{go}}(z)\): the cell reached towards \(\psi_k(z)\) in one step<br>\(\ell^k(z)\): share of the step left to charge<br>\(\Delta^k\): km added by one step of charging<br>\(P_k, E_k\): charging power and battery energy<br>\(\Delta t\): step length (1/3 h)<br>\(\omega_k(b \to b'; x)\): share of band \(b\) that lands on band \(b'\) after \(x\) km<br>\(f_{\mathrm{to}}\): top charge level (0.8)<br>\(v_k\): speed</td></tr>
+
+  <tr><td class="el">Charge length<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>fixed: always to \(f_{\mathrm{to}}\) = 80%</td>
+      <td class="newrow">\(\hl{\text{decided each step}}\): at a site the policy charges again (\(p_S\)) or returns to service; a vehicle may stop at 50%. Charging every step from 20% to 80% takes car 3 steps, shuttle 9 steps; <mark class="d">the rule mode keeps "to 80%"</mark> for the ablation
+      <div class="why">a partial charge comes from the trade-off between lost service now and battery later; with no electricity cost and no queue (gap 12.4), the barrier and demand are the only reasons to charge</div></td>
+      <td class="sy">–</td></tr>
+
+  <tr><td class="el">Evaluation<br><span class="tag chg">CHANGED</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>a vehicle drawn by go-swap drives to \(\psi(z_i)\) and waits the countdown, back at 80%</td>
+      <td>vehicle by vehicle, the same rule: go-charge \(\Rightarrow\) drive \(\min(d_i, v_k\Delta t)\) towards \(\hl{\psi_k(z_i)}\), then \(\mathrm{soc}_i \leftarrow \min\big(\mathrm{soc}_i - \text{driven} + \hl{\Delta^k\, \max(0, 1 - d_i / (v_k\Delta t))},\ \max(f_{\mathrm{to}} R_k,\ \mathrm{soc}_i - \text{driven})\big)\); unavailable this step, back in service the next; scooters swap as now
+      <div class="why">training and evaluation follow the same rule (Section 4c)</div></td>
+      <td class="sy">\(\mathrm{soc}_i\): km left in vehicle \(i\)'s battery<br>\(z_i\): its cell<br>\(d_i\): km from vehicle \(i\) to the nearest site of its type</td></tr>
+
+  <tr><td class="el">Policy groups<br><span class="tag new">NEW</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>one policy row per (type, band, cell): \(140 \times 625 = 87{,}500\) rows a step</td>
+      <td class="newrow">bands grouped for the policy, \(\hl{g = g_k(b)}\): one row per (type, \(\hl{\text{group}}\), cell), \(a^k_g(z) = \pi_\theta\big(s_z, e_k, \hl{\bar\lambda^k_g}, f^k_{\mathrm{st}}(z), \{\mu^{k,b}_t\}, \delta_t, t\big)\), used by every band \(b\) with \(g_k(b) = g\); \(\hl{\bar\lambda^k_g}\) = the group's midpoint as a share of \(R_k\). Group edges: <code>policy_groups</code> = 0 · 5 · 10 · 15 · 20 · 30 · 40 · 60 · 80 · 100% of the range, snapped down to the bands: shuttle 9 groups (0–3 · 3–6 · 6–9 · 9–12 · 12–18 · 18–24 · 24–36 · 36–48 · 48–60 km), car 9 (0–15 · 15–33 · 33–48 · 48–66 · 66–99 · 99–132 · 132–198 · 198–264 · 264–330 km), scooter 7 (0–3 · 3–6 · 6–9 · 9–12 · 12–18 · 18–24 · 24–30 km) \(\Rightarrow\) 25 \(\times\) 625 = 15,625 rows a step; and the policy runs only on rows holding vehicles (\(\mu &gt; 0\); the same actions, since the rollout's policy is in eval mode)
+      <div class="why">the battery level changes the decision mainly near empty (go charge?) and when to stop charging, so the groups are fine below 20% and coarse above; the dynamics and the trip, move and reserve checks keep every 3-km band. Cuts the policy's memory for the backward pass from about 53 GB to about 10 GB or less</div></td>
+      <td class="sy">\(g_k(b)\): the policy group of band \(b\)<br>\(\bar\lambda^k_g\): the group's battery level input<br>\(a^k_g(z)\): the group's action in cell \(z\)</td></tr>
+
+  <tr><td class="el">Battery bands<br><span class="tag chg">CONFIG</span></td><td class="pt"><span class="part p3">3 Env &amp; policy</span></td>
+      <td>per type, from <code>battery_layers</code> or <code>battery_edges_km</code> (built)</td>
+      <td>3 km bands in the configs: shuttle 20, car 110, scooter 10 \(\Rightarrow\) 140 bands \(\times\) 625 cells = 87,500 rows per step
+      <div class="why">bands about one busy step wide remove the false band-to-band spread; training time grows with the number of bands, and the car can use wider bands above (<code>battery_edges_km</code>) if it is too slow</div></td>
+      <td class="sy">–</td></tr>
+</table>
+<p><b>Unchanged:</b> the matching (optimal transport), the objective and its barrier form, the scooter swap, the two switches (<code>battery</code>, <code>charging</code>).</p>
+<p><b>Built (2026-12-19):</b> <code>adapters/mel_simulator.py</code> (the fleet model's set-up, the training step, the evaluation hooks, one input in <code>MelFleetPolicy</code>: older checkpoints no longer load); the three fleet configs (the measured scenario of Section 3a: speeds, ranges, 3 km bands, one power per type, <code>charge_sites</code> per type); and the site files <code>configs/charging_sites/melbourne_car.csv</code> (21) and <code>melbourne_shuttle.csv</code> (19). Checked without training: every band's go-charge weights keep each cell's mass, a car next to a site gains about 91 km in one step, a shuttle 6.1 km from its site drives 3.7 km and gains nothing that step. Not yet trained or evaluated.</p>
+
 <h2>5. Symbols</h2>
 
 <h3>Indices and sets</h3>
@@ -530,6 +842,10 @@
 <h2>12. Known gaps (future work)</h2>
 
 <h3>12.1 Cars and shuttles also need to charge, and not always to full</h3>
+<!-- Xun Li let Claude modify (2026-12-18): status of 12.1, what is built (Section 4c). -->
+<p class="note"><b>Status (2026-12-18): partly built.</b> Scenario 1 for every type with a battery: cars and shuttles plug in at their nearest rail station up to 80%, scooters swap. Two switches: <code>battery</code> (on or off) and <code>charging</code> (<code>rule</code>: the simulator sends a vehicle at its reserve; <code>policy</code>: only the policy does). With a battery, trip and move checks keep every vehicle able to reach a station (Section 4c). Still open: the partial charge the policy chooses (below), plug limits, scenario 2, a cost per charge or swap.</p>
+<!-- Xun Li let Claude modify (2026-12-19): next step for 12.1 planned in Section 4e. -->
+<p class="note"><b>Built 2026-12-19 (not yet trained):</b> charging sites per type (21 public stations for cars, 19 for shuttles), the charge length decided each step by the policy, and the distance to the nearest charger as a share of the battery in the policy input; see <a href="#sec-4e">Section 4e</a>.</p>
 <p><b>The gap.</b> The design gives only the scooter a battery. Cars and shuttles are assumed to charge overnight. Real cars and shuttles also have to drive to a charging station during the day. They need not charge to full: a short top-up in a quiet hour can beat a full charge that keeps the vehicle away during a peak. How much to charge should depend on the demand to come.</p>
 
 <p><b>Why it becomes real.</b> Today the model allows at most one trip per step, about 150 km a day, so the 290 km and 470 km ranges never bind. Once vehicles are freed when their trip ends (Section 4), a vehicle driving all 14 hours at 30 km/h covers up to about 420 km. That is more than the shuttle's 290 km and close to the car's 470 km.</p>
@@ -696,6 +1012,35 @@
 <p>At small \(\zeta\) the constraints may be infeasible at the peak (seat coverage \(g_t \ge 1 - \eta\)); a violated step gets a flat \(-10\) with no gradient (Section 9), so \(\eta\) may have to depend on \(\zeta\).</p>
 <p class="muted">New symbols: \(m_t(z)\) share of cell \(z\)'s available vehicles that get a rider; \(\mu^A_t(z) = \sum_k \frac{L_k}{L}\mu^{A,k}_t(z)\) available vehicles of all types, as a share of the fleet; \(\nu_t\) riders per vehicle in step \(t\); \(D_t\) riders in step \(t\); \(D_{\mathrm{peak}} = \max_t D_t\); \(\zeta\) fleet-to-demand ratio, vehicles per peak-step rider (called k in discussion; \(k\) is the vehicle type here); \(\zeta_k\) the same for type \(k\); \(\zeta^{\mathrm{cap}}\) total capacity per peak rider; \(a_k\) share of type \(k\) in service.</p>
 <p><b>To check:</b> train one policy per \(\zeta\) and evaluate every policy at every \(\zeta\) (a 4 × 4 matrix, like Perrin et al.'s performance matrices). The loss off the diagonal measures the hidden dependence; the diagonal gives the fleet-size curve (riders served against \(\zeta\), MFC and no rebalancing) and the reference for a single policy trained over \(\zeta\).</p>
+
+<h3>12.7 Swapping is over-used most when the fleet is small (future work)</h3>
+<!-- Xun Li let Claude modify (2026-12-18): new subsection, swap over-use at small fleets, from the fleet-ratio runs of 2026-12-18. -->
+<p><b>The gap.</b> A scooter in a swap cannot serve, so a swap already has an opportunity cost in the objective, and it grows as the fleet shrinks: near zero with many vehicles, large with few. A policy that feels this cost should swap less as the fleet gets smaller. The trained policies do the opposite: they swap most at the smallest fleet, where it costs the most riders. So the training model misprices the swap's opportunity cost, and this is a different problem from 12.4 (a free swap when the fleet is large).</p>
+<p><b>Evidence</b> (request-level fleet evaluation, test days, 10 replayed dates; each fleet ratio \(\zeta\) evaluated with its own trained policy; mix 5 / 64 / 31):</p>
+<table>
+  <tr><th>\(\zeta\) (fleet)</th><th>Riders served: no rebalancing → MFC</th><th>Swaps per scooter per day: no rebalancing → MFC</th><th>Scooters in a swap, MFC: mean / most</th><th>Training reward (average per step)</th></tr>
+  <tr><td>0.25 (750)</td><td>58.7% → <b>56.6%</b> (−2.1)</td><td>3.2 → <b>16.6</b></td><td><b>79% / 100%</b></td><td>−1.20</td></tr>
+  <tr><td>0.5 (1,500)</td><td>69.8% → 72.9% (+3.1)</td><td>2.0 → 9.6</td><td>45% / 67%</td><td>0.29</td></tr>
+  <tr><td>0.75 (2,250)</td><td>76.8% → 78.5% (+1.7)</td><td>1.4 → 9.5</td><td>45% / 65%</td><td>0.29</td></tr>
+  <tr><td>1 (3,000)</td><td>81.1% → 81.5% (+0.4)</td><td>1.1 → 11.7</td><td>55% / 94%</td><td>0.30</td></tr>
+</table>
+<p>Under the plain battery rule (no rebalancing) scooters swap 1–3 times a day, which is what the battery needs at these fleet sizes; the trained policies swap 9–17 times. At \(\zeta = 0.25\) the policy keeps most scooters out of service and serves fewer riders than no rebalancing.</p>
+<p><b>Likely reasons</b> (not yet checked):</p>
+<ul>
+  <li><b>The training matching is optimistic.</b> The fluid optimal transport serves every rider within reach, with all trips of a step, and cars take over the scooters' riders in the same pooled matching, so losing scooters looks cheaper in training than in the request-level evaluation.</li>
+  <li><b>A swap looks attractive in training:</b> the scooter comes back full at a station, where last-mile riders start, and it avoids the battery barrier \(\beta_B\).</li>
+  <li><b>At small \(\zeta\) the coverage constraint is infeasible at the peak</b> (\(g_t \ge 1 - \eta\) cannot hold), so those steps sit at the flat \(-10\) with no gradient. The objective is then mostly barrier, and the swap trade-off is learned badly (the \(\zeta = 0.25\) training reward is −1.2).</li>
+</ul>
+<p><b>Why it matters.</b> The fleet-size curve compares MFC with no rebalancing; while swapping is mispriced, part of the difference comes from swapping, not from rebalancing, and at small fleets the policy is worse than doing nothing.</p>
+<p><b>Options:</b></p>
+<table>
+  <tr><th style="width:24%">Option</th><th style="width:9%">Code part</th><th>How</th></tr>
+  <tr><td>Diagnose first</td><td>–</td><td>replay the \(\zeta = 0.25\) policy in the training model and split the reward by term (riders served, JS, \(\beta_S\), \(\beta_B\)) with and without its swaps, to see which term makes swapping look good</td></tr>
+  <tr><td>Feasible coverage at every \(\zeta\)</td><td><span class="part p2">2 Objective</span></td><td>set \(\eta\) per \(\zeta\) (or drop the coverage barrier at small \(\zeta\)) so no step sits at the flat \(-10\) and the gradient sees the trade-off</td></tr>
+  <tr><td>A more realistic training matching</td><td><span class="part p1">1 Matching</span></td><td>lower the trips per step or use the matched share from the request-level simulator (as MFRL learns it), so a missing scooter costs what it costs in the evaluation</td></tr>
+  <tr><td>Cost or limit on swaps</td><td><span class="part p2">2 Objective</span> / <span class="part p3">3 Env &amp; policy</span></td><td>the swap cost, the low-battery rule or the swap slots of 12.4; this corrects the symptom, so do it after the diagnosis</td></tr>
+</table>
+<p><b>To check:</b> with the fix, swaps per scooter per day fall as the fleet shrinks (or at least do not rise), the share of scooters in a swap stays near what the battery needs, and MFC serves at least as many riders as no rebalancing at every \(\zeta\).</p>
 
 </main>
 </body>
