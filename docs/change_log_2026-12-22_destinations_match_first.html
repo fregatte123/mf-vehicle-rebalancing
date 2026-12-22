@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-22): new file, the second change log of 2026-12-22: the 8 conditional
+     destinations (94d097b..3b7f78f), the local sector inputs (3e38133), match first on branch reposition-after-matching
+     (dcf3342, d535ddb), every run and check, the forced one-cell test, and what was discussed but not built. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-22 (2): destinations, local inputs, match first</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  pre { background: var(--bg); padding: 10px 12px; border-radius: 6px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .rep { background: #eaeef2; color: #59636e; }
+  .br { background: #ddf4ff; color: #0550ae; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+  .f { font-family: "Times New Roman", serif; font-size: 16px; padding: 6px 14px; background: var(--bg); border-radius: 6px; margin: 8px 0; }
+
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; }
+</style>
+</head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-22 (2)</a><a href="#commit">Commit status</a><a href="#s-1-summary">1. Summary of every try</a><a href="#s-2-design">2. Designs discussed</a><a href="#s-3-destinations">3. 8 conditional destinations</a><a href="#s-4-local">4. Local sector inputs</a><a href="#s-5-match-first">5. Match first (branch)</a><a href="#s-6-forced">6. Forced one-cell test</a><a href="#s-7-papers">7. Papers: match first</a><a href="#s-8-not-built">8. Discussed, not built</a><a href="#s-9-next">9. Next stage</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-22 (2): destinations, local inputs, match first</h1>
+<div class="muted">The second log of 22 December 2026, written the same evening. Before: <a href="change_log_2026-12-22_softmax_reposition.html">change log 2026-12-22 (softmax actions, why repositioning is not learned)</a>, whose Section 7 (discrete destinations) was built here. Every run below: the morning test, 06:00–10:00 (12 steps of 20 min), 750 vehicles (38 shuttles, 481 cars, 231 scooters), λ<sub>E</sub> 0.5, coverage off, battery barrier on, 100 epochs, evaluated once on the test dates with the vehicle trace; the evaluation's own noise is about 0.5 SR point.</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-22):
+<table>
+  <tr><th>Part</th><th>Committed?</th></tr>
+  <tr><td>8 conditional destinations (Section 3): <code>94d097b</code>, <code>f6dd684</code>, <code>0cf52ef</code>, <code>0aa557c</code>, <code>3b7f78f</code></td><td><span class="tag cmt">committed</span> on <code>fleet-ratio-mix</code> (not pushed yet)</td></tr>
+  <tr><td>Local sector inputs (Section 4): <code>3e38133</code></td><td><span class="tag cmt">committed</span> on <code>fleet-ratio-mix</code> (not pushed yet)</td></tr>
+  <tr><td>Match first (Section 5): <code>dcf3342</code>, <code>d535ddb</code></td><td><span class="tag br">committed on branch <code>reposition-after-matching</code></span> (from <code>3e38133</code>; not merged, not pushed)</td></tr>
+  <tr><td>This change log, the list page, the earlier 12-22 log's status</td><td><span class="tag unc">not committed</span></td></tr>
+  <tr><td>Three-level factoring, separate destination network, hexagons, charging after matching, destinations within 2 km (Sections 8, 9)</td><td>not built</td></tr>
+  <tr><td>Probe and check scripts, configs, training and evaluation results, trajectory viewers</td><td>kept local (scratch scripts; git-ignored results folders)</td></tr>
+</table></div>
+
+<h2 id="s-1-summary">1. Summary of every try</h2>
+<table>
+  <tr><th>Run</th><th>Code</th><th>SR</th><th>E</th><th>Stranded per run</th><th>Repositions</th><th>P(reposition) on free vehicles</th><th>Training J, last 10 epochs</th></tr>
+  <tr><td>Softmax + z (the start of this log)</td><td><code>ca4295f</code></td><td>43.2%</td><td>12.9%</td><td>27</td><td>7</td><td>mean 0.09%</td><td>0.415</td></tr>
+  <tr><td>8 conditional destinations</td><td><code>3b7f78f</code></td><td>43.5%</td><td>12.9%</td><td>23</td><td>0</td><td>mean 7·10<sup>−9</sup></td><td>0.412</td></tr>
+  <tr><td>+ local sector inputs</td><td><code>3e38133</code></td><td>42.8%</td><td>12.9%</td><td>32</td><td>0</td><td>mean 6·10<sup>−7</sup></td><td>0.415</td></tr>
+  <tr><td>+ match first (branch)</td><td><code>d535ddb</code></td><td>42.8%</td><td>12.8%</td><td>22</td><td>0</td><td>given not charging: mean 5·10<sup>−5</sup></td><td>0.414</td></tr>
+</table>
+<p>No design learned to reposition: the SR differences are within the evaluation's noise, and every run converged to the same training score. Section 6 shows why the last three could not: in the training model, one-cell moves do not pay.</p>
+<table>
+  <tr><th>Training J at epoch</th><th>0</th><th>10</th><th>25</th><th>50</th><th>75</th><th>99</th><th>best (epoch)</th></tr>
+  <tr><td><code>ca4295f</code></td><td>−0.506</td><td>+0.185</td><td>+0.285</td><td>+0.401</td><td>+0.413</td><td>+0.413</td><td>+0.428 (64)</td></tr>
+  <tr><td><code>3b7f78f</code></td><td>−0.337</td><td>+0.339</td><td>+0.415</td><td>+0.415</td><td>+0.412</td><td>+0.412</td><td>+0.422 (78)</td></tr>
+  <tr><td><code>3e38133</code></td><td>−0.278</td><td>+0.351</td><td>+0.411</td><td>+0.410</td><td>+0.416</td><td>+0.412</td><td>+0.425 (35)</td></tr>
+  <tr><td><code>d535ddb</code></td><td>−0.261</td><td>+0.383</td><td>+0.411</td><td>+0.418</td><td>+0.419</td><td>+0.420</td><td>+0.424 (39)</td></tr>
+</table>
+
+<h2 id="s-2-design">2. Designs discussed before building</h2>
+<h3>Where to go: a continuous point or discrete destinations</h3>
+<p>The continuous move (one landing point per cell, Jusup et al.) got a near-random direction. Every paper read (Section 7 of the earlier log and Section 7 here) chooses a discrete destination instead: a neighbouring cell, a zone or a station. Options weighed:</p>
+<table>
+  <tr><th>Option</th><th>Destinations</th><th>Verdict</th></tr>
+  <tr><td>Every cell a vehicle can reach in one step</td><td>96 (scooter, 3.0 km), 136 (shuttle, 3.7 km), 696 (car, 8.3 km: more than the map)</td><td>too many outputs, each starting with a tiny share</td></tr>
+  <tr><td>Within 2 km</td><td>36</td><td>covers the 0.83–2 km gap where riders waited</td></tr>
+  <tr><td>5 × 5 block</td><td>24 (up to 1.6 km)</td><td>—</td></tr>
+  <tr><td>8 neighbours</td><td>8 (0.56 km side, 0.79 km diagonal)</td><td><b>built</b>: few outputs, every direction one step</td></tr>
+  <tr><td>4 neighbours</td><td>4</td><td>diagonals take two steps</td></tr>
+  <tr><td>Hexagonal grid</td><td>6 equally far neighbours</td><td>kept for later: the data, environment, matching, coverage kernel and viewer are all square-grid</td></tr>
+</table>
+<h3>How the shares are factored</h3>
+<table>
+  <tr><th>Form</th><th>Shares</th><th>Status</th></tr>
+  <tr><td>Flat</td><td>softmax(0, g, r<sub>1</sub>, …, r<sub>8</sub>): each destination logit does "whether" and "where"</td><td>not built</td></tr>
+  <tr><td>Conditional</td><td>(p<sub>stay</sub>, p<sub>rep</sub>, p<sub>go</sub>) = softmax(0, r, g); P(j | rep) = softmax(q<sub>1</sub>…q<sub>8</sub>); p<sub>→j</sub> = p<sub>rep</sub> P(j | rep)</td><td><b>built</b> (Section 3)</td></tr>
+  <tr><td>Go first, then stay + 8 (the user's idea)</td><td>P(go) = σ(g); softmax(stay, 1…8 | not go)</td><td>not built: keeps the bar clean but puts "whether" and "where" back in one set of outputs</td></tr>
+  <tr><td>Three levels</td><td>P(go) = σ(g); P(rep | not go) = σ(r); P(j | rep) = softmax(q)</td><td>not built: charging, moving and where each have their own output (Afèche et al. prove a threshold for charging comes first)</td></tr>
+</table>
+<p>The conditional form is one network with two heads in its last layer (r and q<sub>1</sub>…q<sub>8</sub>, each its own row of weights); a separate destination network was discussed and not needed to learn (its gradient reaches every q, checked in Section 3).</p>
+
+<h2 id="s-3-destinations">3. 8 conditional destinations <span class="tag cmt">94d097b … 3b7f78f</span></h2>
+<table>
+  <tr><th>Step</th><th>Commit</th><th>Change in <code>adapters/mel_simulator.py</code></th><th>Check</th></tr>
+  <tr><td>1</td><td><code>94d097b</code></td><td>the 8 neighbouring cells per cell: destination index, on the map, km</td><td>0.556 km (sides), 0.786 km (diagonals); corners 3 destinations, edges 5, 529 inner cells all 8</td></tr>
+  <tr><td>2</td><td><code>f6dd684</code></td><td>policy outputs q<sub>1</sub>…q<sub>8</sub> and r before tanh, no noise; start q = 0, r = logit(0.15) (was move x, y, go-swap, p)</td><td>output layer 64 → 9; biases [0 × 8, −1.7346]; same output with exploration noise 1.0</td></tr>
+  <tr><td>3</td><td><code>0cf52ef</code></td><td><code>action_shares</code>: p<sub>→j</sub> = p<sub>rep</sub> × softmax(q)<sub>j</sub> over the destinations on the map</td><td>stay + go + 8 destinations = 1 everywhere; nothing off the map; corner 3 × 0.05, middle 8 × 0.0187; gradients on q ordered −38 … +38</td></tr>
+  <tr><td>4</td><td><code>0aa557c</code></td><td><code>train_step</code>: mass shifted into each destination cell (<code>arrive</code>), then the paper's movement noise; E and the battery by each destination's km; the old landing point removed</td><td>fleet mass 1.000000 every step; arrived / sent 1.000000; both charging modes</td></tr>
+  <tr><td>5</td><td><code>3b7f78f</code></td><td><code>eval_policy</code>: one draw per vehicle picks go-charge, one of the 8 destinations or stay; the move is the cell offset</td><td>790 repositions (823 expected), all one cell, 0.43–0.96 km; <code>charging: rule</code> 831 repositions, 151 sent by the rule</td></tr>
+</table>
+<p><b>Result:</b> the destination head learned sharp preferences, but the same in every cell: cars at 08:00 in three busy cells all gave about q = [−30.6, −14.3, −14.1, −31.2, <b>+34.5</b>, −28.5, +17.2, +28.6], i.e. the +y neighbour for 5,588 of 5,640 free vehicle-steps; that direction pointed toward the nearest unserved rider 61% of the time. The reposition logit fell to r ≈ −35 (P(reposition) ≈ 10<sup>−8</sup>), after which q got no gradient: one global direction learned early, then repositioning switched off.</p>
+
+<h2 id="s-4-local">4. Local sector inputs <span class="tag cmt">3e38133</span></h2>
+<p>The policy's rows saw only their cell's x, y and one map summary, the same for every cell (520 inputs). Added: 18 numbers per row, the riders and the vehicles in service in each of 8 direction sectors (cells within 2 km and within 22.5° of a destination's direction; mean per cell) and in the cell itself, each divided by the map's mean per cell. 538 inputs.</p>
+<pre>             N  N  N
+          NW NW N  NE NE
+       W  NW NW N  NE NE E        the 36 cells within 2 km of a middle cell i,
+       W  W  W  i  E  E  E        4-5 per sector
+       W  SW SW S  SE SE E
+          SW SW S  SE SE
+             S  S  S</pre>
+<p>Checks: every cell within 2 km in exactly one sector; each feature averages about 1 over the map; the busiest cell's north-sector riders 4.8872 by brute force and from <code>local_inputs</code>. <b>Result:</b> unchanged; repositioning off (6·10<sup>−7</sup>), the preferred destination still nearly global (+y 4,983, (−1,−1) 447 of 5,472), 58% toward the nearest unserved rider.</p>
+
+<h2 id="s-5-match-first">5. Match first <span class="tag br">branch reposition-after-matching: dcf3342, d535ddb</span></h2>
+<p>In every design above, as in Jusup et al., repositioning came before matching: a moved vehicle could not serve this step. Most papers match first and move only the idle vehicles (Section 7). Built on a new branch, so it can be dropped:</p>
+<table>
+  <tr><th>Step</th><th>Commit</th><th>Change</th><th>Check</th></tr>
+  <tr><td>1</td><td><code>dcf3342</code></td><td><code>train_step</code>: all but go-charge enter the matching; the idle mass, (1 − matched) × available, splits after it into stay and the 8 destinations by p<sub>stay</sub>/(1 − p<sub>go</sub>), p<sub>→j</sub>/(1 − p<sub>go</sub>)</td><td>repositioned / idle = 0.1500 at the start values (σ(r) = 0.15); fleet mass 1; gradient on q 0.072, on r 0.594</td></tr>
+  <tr><td>2</td><td><code>d535ddb</code></td><td>evaluation: the draw is kept, nobody skips the matching; at the step's end a vehicle free at its start, not charging, with no trip and drawn to reposition moves one cell (<code>after_step</code>), with the noise and the battery for the km</td><td>374 repositions (383 expected), 0 with a trip, 0 also charging, all one cell; <code>charging: rule</code> 380 (401)</td></tr>
+</table>
+<p><b>Result:</b> unchanged again; P(reposition | not charging) about 5·10<sup>−5</sup>, no vehicle moved, the preferred destination now +x (4,957 of 5,501). So the order was not the main reason: even when a move cannot lose a ride, training does not move.</p>
+
+<h2 id="s-6-forced">6. Forced one-cell test: one-cell moves do not pay</h2>
+<p>With the match-first policy in the training model, a share of each cell's idle mass was forced to the neighbour with the most unserved riders at the next step (taken from a baseline run, the best possible one-cell choice; 40–288 cells per step had one).</p>
+<table>
+  <tr><th>Idle mass moved one cell</th><th>λ<sub>E</sub> 0.5: ΔJ</th><th>ΔSR</th><th>ΔE</th><th>λ<sub>E</sub> 0: ΔJ</th><th>ΔSR</th><th>ΔE</th></tr>
+  <tr><td>25%</td><td>−0.001</td><td>+0.001</td><td>+0.005</td><td>−0.005</td><td>−0.005</td><td>−0.003</td></tr>
+  <tr><td>50%</td><td>−0.007</td><td>−0.006</td><td>+0.002</td><td>+0.010</td><td>+0.010</td><td>+0.001</td></tr>
+  <tr><td>100%</td><td>−0.010</td><td>−0.007</td><td>+0.007</td><td>+0.002</td><td>+0.002</td><td>+0.000</td></tr>
+</table>
+<p>SR changes of −0.007 … +0.010 are noise (the same policy's baseline SR differed by 0.005 between runs), also without any cost on empty km. Training matching already lets an idle vehicle serve riders in all 8 neighbouring cells, so one cell closer only reaches riders two cells away, which are rare after the matching. The forced moves that did pay earlier (SR +0.042 to +0.048) went to the best cell within each type's reach, often several km. <b>So training was right to switch one-cell repositioning off; the destination set is too short.</b></p>
+
+<h2 id="s-7-papers">7. Papers: match first, then move the idle vehicles</h2>
+<table>
+  <tr><th>Paper</th><th>Order in a step</th></tr>
+  <tr><td>Gammelli, Yang, Harrison, Rodrigues, Pereira &amp; Pavone 2021, <a href="https://arxiv.org/abs/2104.11434">arXiv 2104.11434</a></td><td>(1) the matching problem; (2) RL gives a desired distribution of the idle vehicles; (3) a minimum-cost LP turns it into rebalancing trips. Unmatched vehicles stay or rebalance.</td></tr>
+  <tr><td>Singhal, Gammelli, Luke, Gopalakrishnan, Helmreich &amp; Pavone 2023, <a href="https://arxiv.org/abs/2311.05780">arXiv 2311.05780</a></td><td>the same with charging: matching, then RL over (area, charge level) for the idle vehicles (n<sub>idle</sub> = n<sub>init</sub> − matched), then an LP for rebalancing and charging flows</td></tr>
+  <tr><td>Lin, Zhao, Xu &amp; Zhou 2018/2019, <a href="https://arxiv.org/abs/1802.06444">arXiv 1802.06444</a></td><td>a "pre-dispatch" first runs a virtual order matching to count the remaining available vehicles; only those are repositioned</td></tr>
+  <tr><td>Jusup, Zhang, Hu, Pásztor, Krause &amp; Corman, <a href="https://arxiv.org/abs/2503.24183">arXiv 2503.24183</a> (our base)</td><td>the opposite: reposition with probability p first; available μ<sup>A</sup> = (1 − p)μ; matching m = M(μ<sup>A</sup>, demand). Its LP benchmark (Pavone et al.'s dynamic rebalancer) moves only the excess vehicles.</td></tr>
+</table>
+<p>Charging order: Afèche et al. prove low batteries go to charge instead of serving (charge first below a threshold); Singhal et al. charge only idle vehicles after matching. A hybrid was discussed: a must-charge minimum before matching, opportunistic charging of idle vehicles after it.</p>
+
+<h2 id="s-8-not-built">8. Discussed, not built</h2>
+<ul>
+  <li><b>Three-level factoring</b> (go? → move? → where?): only <code>action_shares</code> would change.</li>
+  <li><b>Charging after matching</b>, with a must-charge minimum before it.</li>
+  <li><b>A separate destination network</b> or a deeper destination head: only if r and q interfere in the shared layers.</li>
+  <li><b>Hexagonal grid</b>: later, if the destination design works.</li>
+  <li><b>Shadow prices</b> (the LP's duals as the gradient of riders served): kept in reserve.</li>
+</ul>
+
+<h2 id="s-9-next">9. Next stage</h2>
+<p>Longer moves: destinations within 2 km (36 cells, matching the 2 km sector inputs) or within each type's reach; the conditional structure, the sector inputs and match first carry over, only the destination tables and the number of q outputs grow. First check, as in Section 6, that forced moves of that length pay in the training model.</p>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-22): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>

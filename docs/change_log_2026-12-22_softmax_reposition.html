@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-22): Section 7 built later (94d097b..3b7f78f), see the second 12-22 log. -->
 <!-- Xun Li let Claude modify (2026-12-22): new file, change log of 2026-12-22: the softmax over stay, reposition and
      go-charge (commit ca4295f), the tests around it, why repositioning is not learned, and related papers. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -52,7 +53,7 @@
   <tr><td>Change logs (this one and the list page)</td><td><span class="tag cmt">committed</span> with the docs on 2026-12-22 (not pushed yet)</td></tr>
   <tr><td>Entropy bonus, bar correction, short start (Section 3)</td><td><span class="tag rep">built and tested, then removed</span> (not in the code)</td></tr>
   <tr><td>Probe and analysis scripts (Section 5), training and evaluation results, trajectory viewers</td><td>kept local (scratch scripts; git-ignored results folders)</td></tr>
-  <tr><td>Discrete destinations (Section 7)</td><td>not built</td></tr>
+  <tr><td>Discrete destinations (Section 7)</td><td><span class="tag cmt">built later</span> in <code>94d097b</code> … <code>3b7f78f</code> (not pushed yet), see <a href="change_log_2026-12-22_destinations_match_first.html">change log 2026-12-22 (2)</a></td></tr>
 </table></div>
 
 <h2 id="s-0-earlier-commits">0. Commits of 2026-12-21 after its change log</h2>
@@ -122,7 +123,7 @@
 </table>
 <p>In all of them, where to go is a discrete choice (a neighbouring cell, a zone or a station); none moves a continuous target point as our model (and Jusup et al.) does. Stay is its own choice or a move to the own cell; charging is its own action, and a battery threshold is the proven best charging rule (Afèche et al.), which supports θ<sub>k,t</sub>.</p>
 
-<h2 id="s-7-next">7. Next: discrete destinations (not built)</h2>
+<h2 id="s-7-next">7. Next: discrete destinations (built later, see <a href="change_log_2026-12-22_destinations_match_first.html">change log 2026-12-22 (2)</a>)</h2>
 <p>Replace the continuous move (x, y) with one choice per destination cell in the same softmax: (p<sub>stay</sub>, p<sub>go</sub>, p<sub>→1</sub>, …, p<sub>→N</sub>) = softmax(0, g, r<sub>1</sub>, …, r<sub>N</sub>), each destination with its own logit, its exact km and battery use. Each destination's share then moves by p<sub>→j</sub>(V<sub>j</sub> − V̄), so destinations are compared directly. Still open: 4 neighbours (N, S, E, W) or 8 (with diagonals). 8 is suggested: riders were 0.83–2 km from idle vehicles, 1–2 moves with 8 against 2–4 with 4. A hexagonal grid was discussed and kept for later.</p>
 </main></div>
 <script>

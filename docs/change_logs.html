@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-22): the second 12-22 log added; the first one's destinations now built. -->
 <!-- Xun Li let Claude modify (2026-12-22): the 12-22 log added. -->
 <!-- Xun Li let Claude modify (2026-12-21): statuses after the docs commit; the objective built, then reverted. -->
 <!-- Xun Li let Claude modify (2026-12-21): status of the 12-18 and 12-19 logs after commit 03a4b82; the 12-21 log added. -->
@@ -43,9 +44,12 @@
 // Each change log: file, date, short title, summary (shown on hover), commit status of its parts (cmt = committed,
 // pr = committed but not in main, unc = not committed, nb = not built, ups = upstream), as checked on 2026-12-21; each log's own commit-status box is the reference.
 const LOGS = [
+  {file: 'change_log_2026-12-22_destinations_match_first.html', date: '12-22 (2)', title: 'Destinations, match first',
+   summary: '8 conditional destinations, local sector inputs and match first (on a branch): none learned to reposition; a forced test shows one-cell moves do not pay in the training model; papers on match first.',
+   status: [['destinations, local inputs', 'pr', 'committed 94d097b..3e38133, not pushed'], ['match first', 'pr', 'committed on branch reposition-after-matching, not merged'], ['three levels, longer moves', 'nb', 'not built'], ['log', 'unc', 'not committed']]},
   {file: 'change_log_2026-12-22_softmax_reposition.html', date: '12-22', title: 'Softmax actions, repositioning',
    summary: 'Stay, reposition and go-charge in one softmax (reposition logit before tanh, one draw per vehicle in evaluation); tests of λ, short start, entropy and bar correction; why repositioning is not learned; how related papers define the actions.',
-   status: [['code', 'pr', 'committed ca4295f, not pushed'], ['short start, entropy, bar correction', 'nb', 'built and tested, then removed'], ['discrete destinations', 'nb', 'not built'], ['log', 'pr', 'committed with the docs, not pushed']]},
+   status: [['code', 'pr', 'committed ca4295f, not pushed'], ['short start, entropy, bar correction', 'nb', 'built and tested, then removed'], ['discrete destinations', 'pr', 'built later: 94d097b..3b7f78f, not pushed'], ['log', 'pr', 'committed with the docs, not pushed']]},
   {file: 'change_log_2026-12-21_readable_names_commit.html', date: '12-21', title: 'Readable names, commit',
    summary: 'Readable names and short comments in the new code; commit 03a4b82; change-log status; morning training at 0.25 and the trajectory viewer.',
    status: [['code', 'pr', 'committed 03a4b82, not pushed'], ['objective build', 'nb', 'built in d94d434, then reverted'], ['log', 'pr', 'committed with the docs, not pushed']]},
