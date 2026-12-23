@@ -1009,7 +1009,7 @@ class MelFleetPolicy(MFPolicy):
     """The paper's MFPolicy for the three-population fleet; its network and forward are kept. Changes: each row's state
     also holds the vehicle type (one-hot), its battery level and the share of a full battery needed to reach its
     nearest site (Xun Li let Claude modify (2026-12-19)); its outputs are the move x, y (after tanh, with the paper's
-    scaling and exploration), the stay logit s and the reposition logit r, before tanh (Xun Li let Claude modify
+    scaling, no exploration), the stay logit s and the reposition logit r, before tanh (Xun Li let Claude modify
     (2026-12-23): was 8 destination logits q, s and r; Xun Li let Claude modify (2026-12-22): was move x, move y,
     go-swap and p; go-charge comes from charge_threshold; see action_shares);
     and mu (all layers) with the demand enters through one linear layer computed once per step. The
@@ -1037,9 +1037,9 @@ class MelFleetPolicy(MFPolicy):
 
     # Xun Li let Claude modify (2026-12-22): new method, the outputs start at set values.
     def reset_weights(self):
-        """The paper's reset, then in every cell the reposition logit starts at logit(fleet.reposition_start) (zero
-        weights, set bias). Xun Li let Claude modify (2026-12-23): the stay logit s starts at 0, so the start shares
-        are as before; the move x, y keeps the paper's start (as before the 8 destinations; was q = 0)."""
+        """The paper's reset, then in every cell the move starts at x, y = 0 and the reposition logit at
+        logit(fleet.reposition_start) (zero weights, set bias). Xun Li let Claude modify (2026-12-23): the stay
+        logit s starts at 0, so the start shares are as before (x, y = 0: was q = 0)."""
         super().reset_weights()
         output = self.model[-2]
         # Xun Li let Claude modify (2026-12-23): + 2 (was + 1).
@@ -1047,17 +1047,18 @@ class MelFleetPolicy(MFPolicy):
             f = MelFleetModel.current
             start_logit = np.log(f.reposition_start / (1 - f.reposition_start))
             with torch.no_grad():
-                output.weight[2:].zero_()                # Xun Li let Claude modify (2026-12-23): s and r (was all)
-                output.bias[2:].zero_()
+                output.weight.zero_()                    # Xun Li let Claude modify (2026-12-22): all outputs
+                output.bias.zero_()
                 output.bias[-1] = float(start_logit)
 
     def forward(self, states, mu, demand, exploration=None, step=None):
         z = self.encoder(torch.cat([mu, demand], 1))     # the fleet and the demand, once per step
-        actions = super().forward(states, z, demand[:, :0], exploration, step)
+        # Xun Li let Claude modify (2026-12-23): no exploration noise (exploration=None), as for the other outputs.
+        actions = super().forward(states, z, demand[:, :0], None, step)
         # Xun Li let Claude modify (2026-12-22): the logits q_1..q_8 and r, before tanh, with no exploration noise
         # (was: move x, y, go-swap and p, with p's logit with charging: policy).
-        # Xun Li let Claude modify (2026-12-23): the paper's move x, y (tanh, scaling, exploration), then s and r
-        # before tanh (was q_1..q_8, s and r, all before tanh).
+        # Xun Li let Claude modify (2026-12-23): the paper's move x, y (tanh and scaling), then s and r before tanh
+        # (was q_1..q_8, s and r, all before tanh).
         return torch.cat([actions[:, :2], self.model[-1].before_tanh[:, 2:]], 1)
 
 
