@@ -82,6 +82,9 @@ fleet:                  # fleet training, no pooling (one rider per trip); the m
   charge_at: 0.2
   charge_to: 0.8         # a plug-in charge stops at 80% (fast charging slows above it)
   trips_per_step: 2     # n_k, trips a vehicle can make in one 20-min step
+  # Xun Li let Claude modify (2026-12-23): idle floor, training only: at most 1 - idle_floor of a cell's vehicles
+  # are matched, so repositioning is learned in full cells too (0 = off).
+  idle_floor: 0.05
   # Xun Li let Claude modify (2026-12-21): lambda_E, the weight of E = 1 - km with a rider / all km (2026-12-20).
   # Xun Li let Claude modify (2026-12-23): 0, the empty-km penalty off so it does not affect the experiments; was 0.5.
   objective: {lambda_E: 0}

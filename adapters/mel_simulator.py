@@ -190,6 +190,9 @@ class MelFleetModel:
         # Xun Li let Claude modify (2026-12-22): the softmax over stay, reposition and go-charge: the reposition share
         # it starts at.
         self.reposition_start = cfg.get('reposition_start', 0.15)
+        # Xun Li let Claude modify (2026-12-23): the training matched share is kept at most 1 - idle_floor (training
+        # only; 0 = off).
+        self.idle_floor = cfg.get('idle_floor', 0.0)
         self.charging = cfg.get('charging', 'policy')   # Xun Li let Claude modify (2026-12-21): no reserve_km
         if self.charging not in ('rule', 'policy'):
             raise SystemExit(f"fleet.charging is {self.charging!r}: use rule or policy")
@@ -532,6 +535,9 @@ class MelFleetModel:
         supply = self.trips * available
         matched = env.mf_matching.get_matched_proportions(supply, demand)
         matched = torch.as_tensor(np.asarray(matched), dtype=torch.float32, device=dev).reshape(1, -1)
+        # Xun Li let Claude modify (2026-12-23): idle floor: at least idle_floor of each cell's available vehicles is
+        # left idle, so the stay / move share and the move x, y get a gradient also where all would be matched.
+        matched = torch.clamp(matched, max=1 - self.idle_floor)
         # moves
         new = [torch.zeros(1, n, device=dev) for _ in self.layers]
         rep_next, mat_next, idle_next = (torch.zeros(1, n, device=dev) for _ in range(3))
