@@ -864,7 +864,9 @@ class MelFleetModel:
                              stranded=per(np.flatnonzero(wait >= STRANDED_WAIT // 2)),
                              riders_stranded=per(self.avail, vs.riders_stranded),
                              # Xun Li let Claude modify (2026-12-21): km with a rider and to a site
-                             km_ride=per(self.avail, vs.km_ride), km_charge=per(np.arange(n), charge_km)))
+                             km_ride=per(self.avail, vs.km_ride), km_charge=per(np.arange(n), charge_km),
+                             # Xun Li let Claude modify (2026-12-24): real trip minutes and minutes held after trips
+                             trip_min=per(self.avail, vs.trip_min), held_min=per(self.avail, vs.held_min)))
         order = np.r_[self.rep_idx, self.avail[m], self.avail[~m], self.out_idx]   # the order of the new ra_states
         self.kind, self.soc, self.wait, self.busy = self.kind[order], self.soc[order], wait[order], busy[order]
 
@@ -889,14 +891,18 @@ class MelFleetModel:
         print(f'  riders served {served / max(riders, 1):.1%} (SR); km without a rider {empty:.1%} (E); '
               f'{km_all / max(served, 1):.2f} km per rider served; per run {a["stranded"][:, -1].sum() / runs:.1f} '
               f'vehicles and {a["riders_stranded"].sum() / runs:.1f} riders stranded')
+        # Xun Li let Claude modify (2026-12-24): the real time of the trips and the time held after them, per run.
+        trip_h, held_h = a['trip_min'].sum() / runs / 60, a['held_min'].sum() / runs / 60
+        print(f'  per run: trips {trip_h:,.0f} vehicle-h real, {held_h:,.0f} vehicle-h held after trips '
+              f'({60 * held_h / max(served / runs, 1):.1f} min per trip)')
 
 
 class MelVehicleSimulator(sim.GlobalVehicleSimulator):
     """GlobalVehicleSimulator whose vehicles have a type and are busy for their trip time (fleet evaluation). Replaces
     ra_init_vehicles (adds each vehicle's type and the round it is free from), get_available_vehicles (free = its trip
     has ended) and update_available_vehicles (a matched vehicle moves to its rider's drop-off and is busy for
-    pickup / empty speed + trip / loaded speed, then free again, also within the step). (No trip check any more,
-    Xun Li let Claude modify (2026-12-21).)"""
+    pickup / empty speed + trip / loaded speed, then free at the next step start; Xun Li let Claude modify (2026-12-24),
+    was: free again, also within the step). (No trip check any more, Xun Li let Claude modify (2026-12-21).)"""
 
     current = None
 
@@ -908,6 +914,8 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
         self.soc0, self.tracked = f.avail_soc.copy(), np.isin(self.kind, f.tracked)   # km left at the step start
         # Xun Li let Claude modify (2026-12-21): riders stranded and km with a rider, per vehicle.
         self.riders_stranded, self.km_ride = np.zeros(num_available, int), np.zeros(num_available)
+        # Xun Li let Claude modify (2026-12-24): real trip minutes and minutes held after trips, per vehicle.
+        self.trip_min, self.held_min = np.zeros(num_available), np.zeros(num_available)
         MelVehicleSimulator.current = self
 
     def km_left(self):
@@ -924,7 +932,10 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
         for j, pick_km, trip_km, x, y in MelMatchingProcess.trips:
             k = self.kind[j]
             minutes = 60 * (pick_km / f.v0[k] + trip_km / f.v1[k])
-            self.free_at[j] = round + max(1, np.ceil(minutes / f.round_min))
+            # Xun Li let Claude modify (2026-12-24): next step after free (Pilot & Siddig 2025): one trip per step,
+            # free at the first step start after the trip really ends (was: free at the round the trip ends).
+            trip_end = round + max(1, np.ceil(minutes / f.round_min))
+            self.free_at[j] = np.ceil(trip_end / f.num_rounds) * f.num_rounds
             self.vehicles[j, -2:] = (x, y)
             # Xun Li let Claude modify (2026-12-21): the battery runs out on this pickup or ride: its rider is
             # stranded and the vehicle takes no more trips (after_step strands it).
@@ -934,6 +945,9 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
             else:
                 self.trips[j] += 1
                 self.km_ride[j] += trip_km               # Xun Li let Claude modify (2026-12-21): km with a rider, for E
+                # Xun Li let Claude modify (2026-12-24): real trip minutes and the minutes held after the trip
+                self.trip_min[j] += minutes
+                self.held_min[j] += (self.free_at[j] - trip_end) * f.round_min
             self.km[j] += pick_km + trip_km
         self.round = round + 1
 

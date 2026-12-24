@@ -81,7 +81,8 @@ fleet:                  # fleet training, no pooling (one rider per trip); the m
   # Xun Li let Claude modify (2026-12-21): reserve_km removed; charging: rule sends at charge_at x range (2026-12-20).
   charge_at: 0.2
   charge_to: 0.8         # a plug-in charge stops at 80% (fast charging slows above it)
-  trips_per_step: 2     # n_k, trips a vehicle can make in one 20-min step
+  # Xun Li let Claude modify (2026-12-24): 1, was 2: next step after free, one trip per step in evaluation too.
+  trips_per_step: 1     # n_k, trips a vehicle can make in one 20-min step
   # Xun Li let Claude modify (2026-12-23): idle floor, training only: at most 1 - idle_floor of a cell's vehicles
   # are matched, so repositioning is learned in full cells too (0 = off).
   idle_floor: 0.05
