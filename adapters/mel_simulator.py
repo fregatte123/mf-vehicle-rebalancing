@@ -198,6 +198,8 @@ class MelFleetModel:
             raise SystemExit(f"fleet.charging is {self.charging!r}: use rule or policy")
         self.policy_charges = self.charging == 'policy'
         self.battery = cfg.get('battery', True)
+        # Xun Li let Claude modify (2026-12-24): test switch, the most steps a trip holds its vehicle (None: no limit)
+        self.max_trip_steps = cfg.get('max_trip_steps')
         self.B, self.tau_s, self.trips = cfg.get('battery_layers', 6), cfg.get('swap_steps', 1), cfg.get('trips_per_step', 1)
         # Xun Li let Claude modify (2026-12-18): bands per type.
         self.num_bands = np.array([x.get('battery_layers', self.B) for x in t], int)
@@ -936,6 +938,8 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
             # free at the first step start after the trip really ends (was: free at the round the trip ends).
             trip_end = round + max(1, np.ceil(minutes / f.round_min))
             self.free_at[j] = np.ceil(trip_end / f.num_rounds) * f.num_rounds
+            if f.max_trip_steps:   # Xun Li let Claude modify (2026-12-24): test, free by that many step starts
+                self.free_at[j] = min(self.free_at[j], (round // f.num_rounds + f.max_trip_steps) * f.num_rounds)
             self.vehicles[j, -2:] = (x, y)
             # Xun Li let Claude modify (2026-12-21): the battery runs out on this pickup or ride: its rider is
             # stranded and the vehicle takes no more trips (after_step strands it).
@@ -947,7 +951,8 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
                 self.km_ride[j] += trip_km               # Xun Li let Claude modify (2026-12-21): km with a rider, for E
                 # Xun Li let Claude modify (2026-12-24): real trip minutes and the minutes held after the trip
                 self.trip_min[j] += minutes
-                self.held_min[j] += (self.free_at[j] - trip_end) * f.round_min
+                # Xun Li let Claude modify (2026-12-24): never negative when max_trip_steps cuts a trip short
+                self.held_min[j] += max(0, self.free_at[j] - trip_end) * f.round_min
             self.km[j] += pick_km + trip_km
         self.round = round + 1
 
