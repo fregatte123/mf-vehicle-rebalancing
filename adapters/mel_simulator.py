@@ -211,6 +211,8 @@ class MelFleetModel:
         self.G, n = G, G * G
         self.pickup_km = self.side_km / G   # Xun Li let Claude modify (2026-12-18, 2026-12-21): training pickup, for E
         self.reach = self.v0 * self.step_h / self.side_km                # r_k: maximum move in one step, share of the side
+        if cfg.get('reach_km'):   # Xun Li let Claude modify (2026-12-24): test switch, every type moves up to reach_km
+            self.reach = np.full(len(self.v0), cfg['reach_km'] / self.side_km)
         self.tracked = [k for k in range(len(self.names)) if self.battery and self.range[k] > 0]
         # Xun Li let Claude modify (2026-12-18): band edges per type (battery_edges_km, else equal bands).
         self.band_edges_km = {}
