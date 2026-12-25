@@ -72,6 +72,8 @@ def main():
     ap.add_argument('--scenario', required=True, help='scenario folder name')
     ap.add_argument('--dates', nargs='*', default=None, help='only these dates, YYYY-MM-DD (default: all files)')
     ap.add_argument('--share', type=float, default=0.10, help='AV share p: requests = weight x share')
+    # Xun Li let Claude modify (2026-12-25): keep only first-mile (FM) or last-mile (LM) trips
+    ap.add_argument('--segment', choices=['FM', 'LM'], default=None, help='trips to keep (default: both)')
     ap.add_argument('--start', default='06:00', help='window start, HH:MM')
     ap.add_argument('--end', default='20:00', help='window end, HH:MM')
     ap.add_argument('--step_min', type=int, default=20, help='minutes per step')
@@ -113,6 +115,8 @@ def main():
     t_min = pd.to_timedelta(df['start_time']).dt.total_seconds().to_numpy() / 60
     in_time = (t_min >= s0) & (t_min < s1)
     keep = in_time & o_in & d_in
+    if args.segment:   # Xun Li let Claude modify (2026-12-25)
+        keep &= (df['segment'] == args.segment).to_numpy()
     since = t_min[keep] - s0
     t, o_k, d_k = np.floor(since / step).astype(int), o[keep], d[keep]
     lam = lam_all[:, keep]                                    # (D, M)
@@ -171,6 +175,7 @@ def main():
         'source': os.path.join(*os.path.normpath(args.demand_dir).split(os.sep)[-2:]),
         'dates': {'count': len(dates), 'first': dates[0], 'last': dates[-1]},
         'share': args.share,
+        'segment': args.segment or 'FM+LM',   # Xun Li let Claude modify (2026-12-25)
         'window': f'{args.start}-{args.end}', 'step_min': step, 'horizon_T': horizon,
         'square': {'center_x': args.center_x, 'center_y': args.center_y, 'side_m': side,
                    'grid': grid, 'cell_m': side / grid, 'crs': 'EPSG:28355'},

@@ -225,7 +225,10 @@ class MelFleetModel:
                        for b in (range(self.num_bands[k]) if k in self.tracked else [None])]
         self.mu_dim = len(self.layers) * n
         lm = ~R.z['fm']                                                  # stations: the origin of every last-mile record
-        rail = np.unique(np.round(np.c_[(R.z['origin_x'][lm] - R.x0) / R.side, (R.z['origin_y'][lm] - R.y0) / R.side], 6), axis=0)
+        station_x, station_y = R.z['origin_x'][lm], R.z['origin_y'][lm]
+        if not lm.any():   # Xun Li let Claude modify (2026-12-25): first mile only, the stations are the trip ends
+            station_x, station_y = R.z['dest_x'], R.z['dest_y']
+        rail = np.unique(np.round(np.c_[(station_x - R.x0) / R.side, (station_y - R.y0) / R.side], 6), axis=0)
         c = (np.arange(G) + 0.5) / G
         centres = np.array([(a, b) for a in c for b in c])               # cell index = x_idx * G + y_idx
         self.cell_km = torch.tensor(cdist(centres, centres) * self.side_km, dtype=torch.float32)
