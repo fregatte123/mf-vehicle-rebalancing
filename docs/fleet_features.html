@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- Xun Li let Claude modify (2026-12-25): new file, the features of the fleet model: which have a switch, which are
      built in, which are not implemented, and every difference from Jusup's model.
-     Column "Closest to Jusup" added: the setting that makes our model most like his. -->
+     Column "Closest to Jusup" added: the setting that makes our model most like his. The menu (menu.js) added. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fleet features: what we can control and what is not implemented</title>
 <style>
@@ -10,10 +10,10 @@
   body { margin: 0; font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
   main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 60px; }
   h1 { font-size: 26px; margin: 0 0 4px; }
-  h2 { font-size: 19px; margin: 36px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); scroll-margin-top: 60px; }
+  h2 { font-size: 19px; margin: 36px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); scroll-margin-top: 88px; }
   p { margin: 6px 0 10px; }
   .muted { color: var(--ink2); font-size: 13.5px; }
-  .bar { position: sticky; top: 0; background: #fff; padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; z-index: 1; margin-top: 14px; font-size: 13.5px; }
+  .bar { position: sticky; top: var(--menu-h, 0px); background: #fff; padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; z-index: 1; margin-top: 14px; font-size: 13.5px; }
   .bar a { color: var(--accent); text-decoration: none; }
   .bar button { font: inherit; padding: 3px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); cursor: pointer; }
   .bar button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -32,7 +32,7 @@
   .on { background: #d3f0dc; color: #1a6b35; } .off { background: #eaeef2; color: #59636e; } .mid { background: #fff1c2; color: #7d4e00; }
   .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
 </style></head>
-<body><main>
+<body><script src="menu.js"></script><main>
 <h1>Fleet features: what we can control and what is not implemented</h1>
 <div class="muted">Written on 25 December 2026, checked against the code. "First-mile run" is <code>morning_fm_e100_k100</code> (06:00–10:00, 1,160 vehicles, 100 epochs) and its tests.</div>
 <div class="bar"><a href="#control">1. Can control (34)</a><a href="#built">2. Built in (15)</a><a href="#missing">3. Not implemented (13)</a><a href="#tried">4. Tried, not used (10)</a><a href="#jusup">5. Ours against Jusup</a>

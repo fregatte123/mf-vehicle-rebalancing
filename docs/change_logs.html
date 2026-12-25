@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- Xun Li let Claude modify (2026-12-25): the 12-24 and 12-25 logs added; the 12-23 (2) log's status;
-     statuses after PR #6 and PR #7 were merged. -->
+     statuses after PR #6 and PR #7 were merged; the menu (menu.js) added, it replaces the design doc link. -->
 <!-- Xun Li let Claude modify (2026-12-23): statuses after PR #2 and PR #3 were merged into main; the 12-23 log added;
      the 12-23 (2) log added, PR #4 and PR #5 now merged. -->
 <!-- Xun Li let Claude modify (2026-12-22): the second 12-22 log added (committed a847fd3); the first one's destinations now built. -->
@@ -15,6 +15,7 @@
   :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #fff; color-scheme: light; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  body { height: calc(100% - var(--menu-h, 0px)); }
   #app { display: flex; flex-direction: column; height: 100%; }
   #top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--bg); }
   #top h1 { font-size: 13px; margin: 0 6px 0 0; white-space: nowrap; }
@@ -31,14 +32,14 @@
   .key { display: inline-flex; align-items: center; gap: 3px; }
   #frame { flex: 1; width: 100%; border: 0; display: block; }
 </style></head>
-<body>
+<body><script src="menu.js"></script>
 <div id="app">
   <div id="top">
     <h1>Change logs</h1>
     <span id="logs" style="display:contents"></span>
     <span class="side">
       <span class="key"><i class="dot cmt"></i>committed</span><span class="key"><i class="dot pr"></i>committed, not in main</span><span class="key"><i class="dot unc"></i>not committed</span><span class="key"><i class="dot nb"></i>not built</span><span class="key"><i class="dot ups"></i>upstream</span>
-      <a href="heterogeneous_fleet_design.html" target="view">design doc</a><a href="av_type_selection.html" target="view">AV selection</a>
+      <a href="av_type_selection.html" target="view">AV selection</a>
       <a id="newtab" href="#" target="_blank">new tab ↗</a>
     </span>
   </div>
