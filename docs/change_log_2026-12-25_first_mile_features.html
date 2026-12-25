@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-25): new file, change log of 2026-12-25: first-mile trips only, the first-mile
+     results against Jusup et al., and the page of all features. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-25: first mile only, comparison with Jusup, feature page</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  pre { background: var(--bg); padding: 10px 12px; border-radius: 6px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .rep { background: #eaeef2; color: #59636e; }
+  .br { background: #ddf4ff; color: #0550ae; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+  .f { font-family: "Times New Roman", serif; font-size: 16px; padding: 6px 14px; background: var(--bg); border-radius: 6px; margin: 8px 0; }
+
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; }
+</style>
+</head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-25</a><a href="#commit">Commit status</a><a href="#s-1">1. First mile only</a><a href="#s-2">2. Dataset option</a><a href="#s-3">3. Fleet size</a><a href="#s-4">4. Results against Jusup</a><a href="#s-5">5. Feature page</a><a href="#s-6">6. Viewers and address</a><a href="#s-7">7. Next</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-25: first mile only, comparison with Jusup, feature page</h1>
+<div class="muted">The work of 25 December 2026 (Melbourne time). Before: <a href="change_log_2026-12-24_trip_rule_fleet_size_jusup.html">change log 2026-12-24</a>. SR = riders served ÷ riders who asked; E = share of km without a rider. Every run: 06:00–10:00, 20-min steps.</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-25): both branches below are pushed, <b>not merged</b>.
+<table>
+  <tr><th>Part</th><th>Commit</th><th>Status</th></tr>
+  <tr><td><code>--segment FM | LM</code> and the station fix (Section 2)</td><td><code>71c6b9c</code></td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
+  <tr><td>Feature page <code>docs/fleet_features.html</code> (Section 5)</td><td><code>56ba384</code></td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
+  <tr><td>This change log and the list of logs</td><td>committed with it</td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-25-docs-change-logs</code></td></tr>
+  <tr><td>First-mile data, configs, viewers, results</td><td></td><td><span class="tag rep">kept local</span> (scratch or git-ignored)</td></tr>
+</table>
+</div>
+
+<h2 id="s-1">1. Topic: first mile only</h2>
+<p>The study now looks at first-mile trips (to the station), 06:00–10:00. Last-mile trips are removed from training and testing.</p>
+<ul>
+  <li><b>Fairness is clearer:</b> in the morning a first-mile rider most likely starts at home, so the area describes where the rider lives.</li>
+  <li><b>Repositioning matters more:</b> every trip ends at a station, so vehicles have to go back empty to where people live.</li>
+  <li><b>Papers do it too:</b> Shen et al. 2018 (Singapore), Ye et al. 2024 (New York), Chen et al. 2019 and Bürstlein et al. 2021 keep first-mile trips only. Fan et al. 2025, Huang et al. 2021 and Sun et al. 2024 keep both.</li>
+</ul>
+<p><b>To state in the thesis:</b> the fleet serves first mile only. Sun et al. found 21% lower system cost when one fleet serves both.</p>
+
+<h2 id="s-2">2. Dataset option <code>--segment</code> <code>71c6b9c</code></h2>
+<table>
+  <tr><th>File</th><th>Change</th></tr>
+  <tr><td><code>adapters/mel_dataset.py</code></td><td><code>--segment FM</code> or <code>LM</code> keeps only those trips in all files: average demand, trip matrix and real days. Without it both are kept</td></tr>
+  <tr><td><code>adapters/mel_simulator.py</code></td><td>The stations were read from where last-mile trips start. With first-mile data they are the trip ends</td></tr>
+</table>
+<p><b>Why in the dataset and not in the run config:</b> the average demand adds both trip types together, so they cannot be separated later. The hours can still be chosen per run with <code>fleet.time_window</code>.</p>
+<p><b>Data:</b> <code>mel_city_{train,test}_0600-2000_share10_FM</code>, whole day, 101 training and 101 test dates. <b>Checks:</b> the new files hold exactly the first-mile trips of the old data; without <code>--segment</code> the rebuilt training files are identical to the old ones.</p>
+<p>First-mile data has 60 stations, 3 more than before (57).</p>
+
+<h2 id="s-3">3. Fleet size: 1,160 vehicles</h2>
+<p>The same rule as on 24 December, k = 1.0: as many vehicles as riders in the busiest step of the window.</p>
+<table>
+  <tr><th>Window</th><th>First-mile riders per day</th><th>Busiest step</th><th>Vehicles at k = 1.0</th></tr>
+  <tr><td class="new"><b>06:00–10:00 (used)</b></td><td class="new">6,520</td><td class="new">1,160, at 08:20</td><td class="new"><b>1,160</b>: 59 shuttles, 744 cars, 357 e-scooters</td></tr>
+  <tr><td>16:00–19:00</td><td>9,411</td><td>1,834, at 17:00</td><td>1,834</td></tr>
+</table>
+<p>In the same morning window there are 12,248 last-mile riders per day.</p>
+
+<h2 id="s-4">4. Results: ours against Jusup et al.</h2>
+<p>1,160 vehicles, the same riders in every run (checked). Ours has battery, charging, trip times and three vehicle types; his has none of these. His model runs without the accessibility constraint.</p>
+<table>
+  <tr><th>Model</th><th>5 development dates</th><th>10 fresh dates</th><th>Gain, fresh dates</th></tr>
+  <tr><td>Ours: no rebalancing</td><td>40.7%</td><td>40.7%</td><td></td></tr>
+  <tr><td class="new"><b>Ours, 100 epochs</b></td><td class="new"><b>59.0%</b></td><td class="new"><b>58.4%</b></td><td class="new"><b>+17.7</b></td></tr>
+  <tr><td>Jusup: no rebalancing</td><td>50.9%</td><td>50.7%</td><td></td></tr>
+  <tr><td>Jusup, 100 epochs</td><td>51.5%</td><td>51.1%</td><td>+0.4</td></tr>
+  <tr><td>Jusup, 201 epochs (his stopping rule)</td><td>55.4%</td><td>55.5%</td><td>+4.8</td></tr>
+</table>
+<ul>
+  <li><b>Ours is not worse than his</b> on first-mile trips, which was the question.</li>
+  <li><b>Do not write "better" yet:</b> his training may have stopped too early (on both trip types it ran 301 epochs and gained 14.7), and each model was trained once.</li>
+  <li><b>Weak hour:</b> 08:00–09:00, SR 44–49%.</li>
+  <li><b>Cost:</b> E rises from 20.6% to 51.9% on the fresh dates, because empty km cost nothing in training. No vehicle is stranded.</li>
+</ul>
+<p>Do not compare these SR values with those of 24 December: the riders and the fleet are different.</p>
+
+<h2 id="s-5">5. Feature page <code>56ba384</code></h2>
+<p><code>docs/fleet_features.html</code> (on the code branch) lists every feature of the model and tags it <b>Parameter</b> (can be changed without touching the code) or <b>No parameter</b>:</p>
+<table>
+  <tr><th>Section</th><th>Features</th></tr>
+  <tr><td>Can control</td><td>34</td></tr>
+  <tr><td>Built in, always on</td><td>15</td></tr>
+  <tr><td>Not implemented</td><td>13</td></tr>
+  <tr><td>Tried this week, not used (with result and commit)</td><td>10</td></tr>
+  <tr><td>Ours against Jusup: every difference, and whether a switch can remove it</td><td>12 differences</td></tr>
+</table>
+<p><b>Switched off in the first-mile run:</b> empty-km cost, seat coverage, and the two test switches (trip cap, longer reach).</p>
+<p><b>Correction:</b> Jusup's accessibility constraint is <b>not implemented</b> in our fleet training. The config has <code>max_entropy_ratio</code>, but our training never reads it. No result changes, because it was off in every run of ours.</p>
+
+<h2 id="s-6">6. Viewers and page address</h2>
+<ul>
+  <li>Action view and trajectory viewer built for the first-mile run (trace date, SR 57.6%); 45% of repositions are matched at the next step. Local: <code>mel_mfc_eval_fleet/morning_eval_fm_e100_k100_from-k100_trace_fm_e100/</code>.</li>
+  <li>Local pages are now opened at <code>127.0.0.1</code> (8088 for the docs, 8089 for the results), which needs no permission in the browser.</li>
+</ul>
+
+<h2 id="s-7">7. Next (not done)</h2>
+<ul>
+  <li>First-mile SR for each of the 11 fairness areas (10 IRSD deciles and "no decile"). It needs no new training. Deciles 1–3 together have only about 660 morning riders a day, so use many dates.</li>
+  <li>Train Jusup's first-mile model for a fixed 300 epochs, only if the thesis should claim more than "not worse".</li>
+  <li>Choose a weight for the empty-km cost.</li>
+  <li><b>Open question:</b> our mornings have about twice as many last-mile as first-mile trips, while papers on Singapore and Calgary show the opposite. The cause is unknown.</li>
+</ul>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-25): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>

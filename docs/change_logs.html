@@ -1,5 +1,7 @@
 <!DOCTYPE html>
-<!-- Xun Li let Claude modify (2026-12-23): statuses after PR #2 and PR #3 were merged into main; the 12-23 log added. -->
+<!-- Xun Li let Claude modify (2026-12-25): the 12-24 and 12-25 logs added; the 12-23 (2) log's status. -->
+<!-- Xun Li let Claude modify (2026-12-23): statuses after PR #2 and PR #3 were merged into main; the 12-23 log added;
+     the 12-23 (2) log added, PR #4 and PR #5 now merged. -->
 <!-- Xun Li let Claude modify (2026-12-22): the second 12-22 log added (committed a847fd3); the first one's destinations now built. -->
 <!-- Xun Li let Claude modify (2026-12-22): the 12-22 log added. -->
 <!-- Xun Li let Claude modify (2026-12-21): statuses after the docs commit; the objective built, then reverted. -->
@@ -43,11 +45,20 @@
 </div>
 <script>
 // Each change log: file, date, short title, summary (shown on hover), commit status of its parts (cmt = committed,
-// pr = committed but not in main, unc = not committed, nb = not built, ups = upstream), as checked on 2026-12-23; each log's own commit-status box is the reference.
+// pr = committed but not in main, unc = not committed, nb = not built, ups = upstream), as checked on 2026-12-25; each log's own commit-status box is the reference.
 const LOGS = [
+  {file: 'change_log_2026-12-25_first_mile_features.html', date: '12-25', title: 'First mile, feature page',
+   summary: 'First-mile trips only (--segment FM), 06:00-10:00, 1,160 vehicles: SR 58.4% on fresh dates against 40.7% without rebalancing; Jusup et al. 55.5%; the page of all features with parameter tags.',
+   status: [['--segment, station fix', 'pr', '71c6b9c on branch 2026-12-24-next-step-after-free, pushed'], ['feature page', 'pr', '56ba384 on the same branch, pushed'], ['this log', 'pr', 'branch 2026-12-25-docs-change-logs, pushed'], ['SR per fairness area', 'nb', 'not done']]},
+  {file: 'change_log_2026-12-24_trip_rule_fleet_size_jusup.html', date: '12-24', title: 'Trip rule, fleet size, Jusup',
+   summary: 'One trip per step (next step after free); 20-min steps kept; fleet size k = 1.0 (3,000 vehicles); same riders as Jusup et al.: 77.2% against 78.3% with the same training length; main policy at 301 epochs 77.6%; the idle floor of 12-23.',
+   status: [['trip rule, test switches, idle floor', 'pr', 'd8e6826, 8a0a180, e45c3e9, f2db7a5 on branch 2026-12-24-next-step-after-free, pushed'], ['design doc 3b', 'pr', 'branch 2026-12-25-docs-change-logs, pushed'], ['this log', 'pr', 'branch 2026-12-25-docs-change-logs, pushed'], ['long trips in training', 'nb', 'not built']]},
+  {file: 'change_log_2026-12-23_reposition_solutions.html', date: '12-23 (2)', title: 'Repositioning fixes from the papers',
+   summary: 'Empty-km penalty off; 2 km destinations and JS still do not reposition; papers (Jusup, Gammelli, Lin, DiDi, Li et al.) and 11 fixes, one branch each from c34ae06: match first keeps repositioning and gains about +1.7 SR points on five test dates; in the day: match first at λE 0.5 still moves (12-22 conclusion corrected), the stay logit and three-level shares (no change), and the move x, y instead of the 8 destinations: SR 46.3%, the best so far; JS, a value per cell, a target distribution and exploration add nothing or hurt; local inputs on match first make moves selective (lower E).',
+   status: [['fix branches', 'pr', 'local branches, not pushed'], ['x, y version', 'pr', 'pushed as part of branch 2026-12-24-next-step-after-free'], ['this log', 'pr', 'branch 2026-12-25-docs-change-logs, pushed']]},
   {file: 'change_log_2026-12-23_merges_two_km_test.html', date: '12-23', title: 'Merges, 2 km test, local inputs',
    summary: 'PR #2 and PR #3 merged on GitHub (no local merges); change-log statuses; the forced 2 km test (moves within 2 km pay, one-cell moves do not); the local inputs removed (PR #5) after a mistaken revert of the destinations.',
-   status: [['merges', 'cmt', 'PR #2, PR #3 merged'], ['statuses, this log', 'pr', 'PR #4 open'], ['remove local inputs', 'pr', 'PR #5 open'], ['2 km destinations', 'nb', 'not built']]},
+   status: [['merges', 'cmt', 'PR #2, PR #3 merged'], ['statuses, this log', 'cmt', 'PR #4 merged'], ['remove local inputs', 'cmt', 'PR #5 merged'], ['2 km destinations', 'nb', 'built and given up, see 12-23 (2)']]},
   {file: 'change_log_2026-12-22_destinations_match_first.html', date: '12-22 (2)', title: 'Destinations, match first',
    summary: '8 conditional destinations, local sector inputs and match first (on a branch): none learned to reposition; a forced test shows one-cell moves do not pay in the training model; papers on match first.',
    status: [['destinations, local inputs', 'cmt', 'committed 94d097b..3e38133, in main via PR #3'], ['match first', 'pr', 'committed on branch reposition-after-matching, not merged'], ['three levels, longer moves', 'nb', 'not built'], ['log', 'cmt', 'committed a847fd3, in main via PR #3']]},

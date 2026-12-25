@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-23): new file, change log of the night of 2026-12-23: the empty-km penalty off,
+     the 2 km run and its revert, the JS term, the papers on repositioning and every fix tested, one branch each.
+     Xun Li let Claude modify (2026-12-23): Sections 9-13 added in the day: match first at lambda_E 0.5, the stay logit,
+     three levels, the move x, y instead of the 8 destinations; the next steps renumbered to 14.
+     Xun Li let Claude modify (2026-12-25): commit status: the match-first line and this log are pushed. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-23 (2): repositioning fixes from the papers</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  pre { background: var(--bg); padding: 10px 12px; border-radius: 6px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .rep { background: #eaeef2; color: #59636e; }
+  .br { background: #ddf4ff; color: #0550ae; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+  .f { font-family: "Times New Roman", serif; font-size: 16px; padding: 6px 14px; background: var(--bg); border-radius: 6px; margin: 8px 0; }
+
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; }
+</style>
+
+</head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-23 (2)</a><a href="#commit">Commit status</a><a href="#s-1-evening">1. Evening: penalty off, 2 km, JS</a><a href="#s-2-papers">2. Papers and the fixes</a><a href="#s-3-setup">3. How each fix was tested</a><a href="#s-4-results">4. Results</a><a href="#s-5-moves">5. Are the moves useful?</a><a href="#s-6-learned">6. What this shows</a><a href="#s-7-penalty">7. Match first with the penalty back</a><a href="#s-8-direction">8. Why moves go north-east</a><a href="#s-9-day">9. Day: the match-first line</a><a href="#s-10-lambda">10. Match first at λ<sub>E</sub> 0.5</a><a href="#s-11-shares">11. Stay logit, three levels</a><a href="#s-12-xy">12. The move x, y</a><a href="#s-13-findings">13. Other findings</a><a href="#s-14-next">14. Next (not done)</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-23 (2): repositioning fixes from the papers</h1>
+<div class="muted">Written in the night of 23 December 2026 (Melbourne time), after the
+<a href="change_log_2026-12-23_merges_two_km_test.html">first 2026-12-23 change log</a>. The task: find papers on how
+repositioning is designed and learned, and test each possible fix on its own branch from the clean commit
+<code>c34ae06</code> (8 destinations, empty-km penalty off, no JS). Sections 9–13 were added in the day of 23 December:
+the runs that followed on the match-first line.</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-25): nothing below is merged. The line match first → stay logit → three
+levels → move x, y (up to <code>9ba1563</code>) is <b>pushed</b> as part of branch <code>2026-12-24-next-step-after-free</code>
+(see <a href="change_log_2026-12-24_trip_rule_fleet_size_jusup.html">change log 2026-12-24</a>); the other branches are <b>local only</b>.
+<table>
+  <tr><th>Branch</th><th>Commits on top of its base</th><th>Fix</th></tr>
+  <tr><td><code>2026-12-23-destinations-2km</code></td><td><code>7317867</code> λ<sub>E</sub> 0; <code>d4ecb70</code> 2 km; <code>c34ae06</code> revert of 2 km; <code>d293ac9</code> JS</td><td>evening work (Section 1); <code>c34ae06</code> is the clean base</td></tr>
+  <tr><td><code>2026-12-23-js</code></td><td><code>d293ac9</code></td><td>JS term</td></tr>
+  <tr><td><code>2026-12-23-match-first</code></td><td><code>4a6ff0d</code>, <code>c4bdbcf</code></td><td>match first</td></tr>
+  <tr><td><code>2026-12-23-js-match-first</code></td><td><code>d293ac9</code>, <code>2f82c2d</code>, <code>4416b0d</code></td><td>JS + match first</td></tr>
+  <tr><td><code>2026-12-23-exploration</code></td><td><code>0d5eab7</code></td><td>the paper's exploration noise</td></tr>
+  <tr><td><code>2026-12-23-cell-value</code></td><td><code>449118c</code></td><td>a value per cell</td></tr>
+  <tr><td><code>2026-12-23-target-distribution</code></td><td>match first + <code>07f4fe7</code></td><td>target distribution</td></tr>
+  <tr><td><code>2026-12-23-match-first-cell-value</code></td><td>match first + <code>a4c9328</code></td><td>match first + value per cell</td></tr>
+  <tr><td><code>2026-12-23-js-match-first-cell-value</code></td><td>JS + match first + <code>5454757</code></td><td>JS + match first + value per cell</td></tr>
+  <tr><td><code>2026-12-23-target-distribution-js</code></td><td>target distribution + <code>650be0a</code></td><td>target distribution + JS</td></tr>
+  <tr><td><code>2026-12-23-match-first-exploration</code></td><td>match first + <code>fa10467</code></td><td>match first + exploration</td></tr>
+  <tr><td><code>2026-12-23-match-first-local-inputs</code></td><td>match first + <code>01fec09</code></td><td>match first + local supply-demand inputs</td></tr>
+  <tr><td><code>2026-12-23-stay-logit</code></td><td>match first (<code>c4bdbcf</code>) + <code>27649ff</code></td><td>the stay logit from the network (Section 11)</td></tr>
+  <tr><td><code>2026-12-23-three-level</code></td><td>stay logit + <code>16f5b09</code></td><td>three-level shares (Section 11)</td></tr>
+  <tr><td><code>2026-12-23-xy-move</code></td><td>three levels + <code>1e1f195</code>, <code>9ba1563</code></td><td>the move x, y instead of the 8 destinations (Section 12)</td></tr>
+  <tr><td>This change log</td><td colspan="2"><span class="tag br">committed on branch <code>2026-12-23-docs-reposition-solutions</code></span> (from <code>main</code>), pushed on 25 December as part of <code>2026-12-25-docs-change-logs</code>; Sections 9–13 in a second commit</td></tr>
+  <tr><td>Test configs, scripts, results</td><td colspan="2">kept local (scratch scripts, git-ignored results)</td></tr>
+</table></div>
+
+<h2 id="s-1-evening">1. Evening: empty-km penalty off, 2 km destinations, JS</h2>
+<table>
+  <tr><th>Change</th><th>Commit</th><th>Result</th></tr>
+  <tr><td>Empty-km penalty off (λ<sub>E</sub> 0.5 → 0), so it does not affect the experiments</td><td><code>7317867</code></td><td>E is still measured; every run below uses λ<sub>E</sub> 0</td></tr>
+  <tr><td>Destinations widened to the 36 cells within 2 km</td><td><code>d4ecb70</code></td><td>SR 42.7%, <b>0 repositions</b>; one global direction. Given up and reverted (<code>c34ae06</code>)</td></tr>
+  <tr><td>JS term back (Jusup et al.): − λ<sub>JS</sub> w<sub>t</sub> JS(available vehicles ‖ riders), w<sub>t</sub> = the step's share of the window's riders, λ<sub>JS</sub> 1</td><td><code>d293ac9</code></td><td>SR 43.0%, <b>0 repositions</b></td></tr>
+</table>
+
+<h2 id="s-2-papers">2. Papers and the fixes they suggest</h2>
+<table>
+  <tr><th>Paper</th><th>How it repositions</th><th>Fix tested</th></tr>
+  <tr><td>Jusup et al. 2025 (our base), arXiv 2503.24183</td><td>repositioning odds + a move, before matching; reward = matched − JS(idle vehicles ‖ demand); exploration noise exp(−0.02 epoch)</td><td>JS term; exploration noise (our policy had been dropping it since 12-22)</td></tr>
+  <tr><td>Gammelli et al. 2021, arXiv 2104.11434</td><td>match first; the policy gives a target distribution of idle vehicles; an LP finds the cheapest moves</td><td>match first; target distribution (a local surplus-to-shortfall rule in place of the LP, so it stays differentiable)</td></tr>
+  <tr><td>Lin et al. 2018 (KDD), arXiv 1802.06444</td><td>one value per destination cell; move only to cells valued higher than staying</td><td>value per cell</td></tr>
+  <tr><td>Jiao et al. 2021 (DiDi), arXiv 2103.04555</td><td>idle vehicles only; destination value − move cost vs staying; supply-demand of the 6 neighbouring cells as inputs</td><td>value per cell; local supply-demand inputs</td></tr>
+  <tr><td>Li, Dimakis, Courcoubetis 2025, arXiv 2504.02346</td><td>mean field game: a driver moves from i to j when the value difference pays the travel cost</td><td>value per cell (move cost)</td></tr>
+  <tr><td>Chouaki et al. 2025 review, arXiv 2501.02569</td><td>most methods decide repositioning for idle vehicles, after dispatch</td><td>match first</td></tr>
+</table>
+<p>What each fix changes in the code:</p>
+<ul>
+  <li><b>Match first</b>: all vehicles not going to charge are matched first; only the idle ones then stay or move to one of the 8 destinations (in evaluation, at the end of the step). Moving no longer costs this step's ride.</li>
+  <li><b>Value per cell</b>: the policy gives one value v per cell (was 8 destination logits and r); each destination's logit is v<sub>j</sub> − v<sub>here</sub> − move cost, stay's is 0, so whether and where both come from the values (move cost = log 8 − logit(0.15): equal values move 15%).</li>
+  <li><b>Target distribution</b>: the policy gives a target score per cell; target = softmax × the group's vehicles; a cell above its target sends min(surplus, neighbours' shortfall) to its neighbours, split by shortfall.</li>
+  <li><b>Exploration</b>: truncated normal noise, std exp(−0.02 epoch), added to the reposition share in training only.</li>
+  <li><b>Local inputs</b>: riders and vehicles in 8 direction sectors around the cell (the 12-22 local inputs, now on match first).</li>
+</ul>
+
+<h2 id="s-3-setup">3. How each fix was tested</h2>
+<p>Morning 06:00–10:00, 750 vehicles, λ<sub>E</sub> 0, 100 epochs (the same config for all; λ<sub>JS</sub> 1 on the JS branches).
+Each trained policy was evaluated twice: once with the vehicle trace (one test date: repositions, shares, directions) and
+on <b>five test dates</b> (the same five dates for every fix), which is the fairer comparison: one date moves SR by about 0.5
+points.</p>
+
+<h2 id="s-4-results">4. Results</h2>
+<table>
+  <tr><th>Fix</th><th>SR (5 dates)</th><th>E (5 dates)</th><th>stranded per run (5 dates)</th><th>SR (1 date)</th><th>repositions (1 date)</th></tr>
+  <tr><td>baseline <code>c34ae06</code></td><td>42.9%</td><td>12.9%</td><td>23.0</td><td>42.9%</td><td>0</td></tr>
+  <tr><td>JS</td><td>42.8%</td><td>13.1%</td><td>24.2</td><td>43.0%</td><td>0</td></tr>
+  <tr><td>exploration</td><td>43.0%</td><td>12.4%</td><td>21.2</td><td>42.3%</td><td>1</td></tr>
+  <tr><td>value per cell</td><td>42.0%</td><td>15.4%</td><td>23.6</td><td>42.2%</td><td>860</td></tr>
+  <tr><td><b>match first</b></td><td><b>44.6%</b></td><td>16.7%</td><td>24.8</td><td>45.1%</td><td>1,250</td></tr>
+  <tr><td>JS + match first</td><td><b>44.6%</b></td><td>16.6%</td><td>23.4</td><td>44.1%</td><td>1,240</td></tr>
+  <tr><td><b>match first + value per cell</b></td><td><b>44.7%</b></td><td>16.3%</td><td>26.6</td><td>45.6%</td><td>1,160</td></tr>
+  <tr><td>JS + match first + value per cell</td><td>44.5%</td><td>16.6%</td><td>24.2</td><td>45.1%</td><td>1,226</td></tr>
+  <tr><td>target distribution (on match first)</td><td>43.3%</td><td>16.0%</td><td>27.4</td><td>44.3%</td><td>1,107</td></tr>
+  <tr><td>target distribution + JS</td><td>43.2%</td><td>14.3%</td><td>24.8</td><td>43.6%</td><td>473</td></tr>
+  <tr><td>match first + exploration</td><td>42.4%</td><td>12.6%</td><td>24.6</td><td>43.4%</td><td>30</td></tr>
+  <tr><td><b>match first + local inputs</b></td><td><b>44.7%</b></td><td><b>15.0%</b></td><td>26.0</td><td>44.1%</td><td>836</td></tr>
+</table>
+<p>Not on five dates: the 2 km run (its code is reverted); one date: SR 42.7%, 0 repositions.</p>
+
+<h2 id="s-5-moves">5. Are the moves useful?</h2>
+<p>From the traces (one date): how often a vehicle that repositioned at step t gets a trip at t+1, against idle vehicles
+that stayed; and the share of moves in the busiest of 8 directions (12.5% = evenly spread).</p>
+<table>
+  <tr><th>Fix</th><th>moves</th><th>movers: trip next step</th><th>idle stayers: trip next step</th><th>busiest direction</th></tr>
+  <tr><td>match first</td><td>1,250</td><td><b>54.1%</b></td><td>47.5%</td><td>71%</td></tr>
+  <tr><td>JS + match first</td><td>1,240</td><td>49.6%</td><td>47.7%</td><td>51%</td></tr>
+  <tr><td>match first + value per cell</td><td>1,160</td><td>51.6%</td><td>50.7%</td><td>74%</td></tr>
+  <tr><td>JS + match first + value per cell</td><td>1,226</td><td>51.0%</td><td>52.9%</td><td>70%</td></tr>
+  <tr><td>target distribution</td><td>1,107</td><td>42.2%</td><td>44.7%</td><td><b>15%</b></td></tr>
+  <tr><td>target distribution + JS</td><td>473</td><td>45.5%</td><td>44.0%</td><td>18%</td></tr>
+  <tr><td>value per cell (before matching)</td><td>860</td><td>57.3%</td><td>38.9%</td><td>19%</td></tr>
+  <tr><td>match first + exploration</td><td>30</td><td>43.3%</td><td>43.0%</td><td>33%</td></tr>
+  <tr><td>match first + local inputs</td><td>836</td><td><b>59.0%</b></td><td>45.1%</td><td>74%</td></tr>
+</table>
+
+<h2 id="s-6-learned">6. What this shows</h2>
+<ul>
+  <li><b>Match first is the fix that matters.</b> Every variant with it keeps repositioning (about 1,100–1,250 moves a
+  morning) and gains about +1.7 SR points over the baseline on the same five dates. Without it (repositioning before the
+  matching) every variant switches repositioning off: a moving vehicle loses this step's ride, so lowering the reposition
+  logit pays at once and its gradient then vanishes.</li>
+  <li><b>The empty-km penalty mattered too:</b> match first with λ<sub>E</sub> 0.5 (12-22, <code>d535ddb</code>) had 0
+  repositions; with λ<sub>E</sub> 0 it moves. (Day: plain match first at λ<sub>E</sub> 0.5 still moves a little, see
+  Section 10.)</li>
+  <li><b>JS and a value per cell add nothing measurable on top of match first</b> (44.5–44.7%, within the date-to-date
+  noise). JS alone or a value per cell alone do not bring repositioning back.</li>
+  <li><b>Local supply-demand inputs on match first make the moves selective:</b> the same SR (44.7%) with fewer moves
+  (836), lower E (15.0% vs 16.7%) and the best-targeted moves (movers get a trip next step 59.0% of the time, idle
+  stayers 45.1%); the highest training score (J 0.576). On the before-matching code (12-22) they had no gain.</li>
+  <li><b>The target distribution spreads the moves</b> over all 8 directions (the others mostly move one way, 50–74%),
+  but its movers do not get more trips than the stayers, and SR gains less (43.3%).</li>
+  <li><b>The paper's exploration noise hurts:</b> training lowers the policy's own reposition share to make up for the
+  noise's forced moves, so without noise in evaluation almost nothing moves (1 and 30 repositions).</li>
+  <li>The cost of moving is empty km: E rises from 12.9% to about 16.5% with match first (λ<sub>E</sub> is 0, so the score
+  does not count it).</li>
+</ul>
+
+<h2 id="s-7-penalty">7. Match first with the empty-km penalty partly back</h2>
+<p>The same match-first code (<code>2026-12-23-match-first</code>), trained with λ<sub>E</sub> 0.1 and 0.25 (scratch configs, no
+code change).</p>
+<table>
+  <tr><th>λ<sub>E</sub></th><th>SR (5 dates)</th><th>E (5 dates)</th><th>stranded per run (5 dates)</th><th>repositions (1 date)</th><th>movers / idle stayers: trip next step</th></tr>
+  <tr><td>0</td><td>44.6%</td><td>16.7%</td><td>24.8</td><td>1,250</td><td>54.1% / 47.5%</td></tr>
+  <tr><td>0.1</td><td>44.5%</td><td>15.5%</td><td>25.0</td><td>954</td><td>55.8% / 45.7%</td></tr>
+  <tr><td>0.25</td><td>44.0%</td><td>14.9%</td><td>27.0</td><td>678</td><td>50.8% / 45.3%</td></tr>
+  <tr><td>0.5 (day, plain match first, Section 10)</td><td>43.4%</td><td>13.5%</td><td>21.8</td><td>289</td><td>57.1% / 42.7%</td></tr>
+  <tr><td>0.5 (12-22, <code>d535ddb</code>, with the local inputs)</td><td colspan="5">0 repositions (SR 42.8%, one date)</td></tr>
+</table>
+<p>With match first, repositioning survives a moderate penalty: λ<sub>E</sub> 0.1 keeps almost all of the SR gain with
+1.2 points less E; at 0.25 it moves about half as much and keeps about +1.1 SR points; at 0.5 plain match first still
+moves 289 times (+0.5 SR points, within the noise), while the 12-22 version with the local inputs stopped.</p>
+
+<h2 id="s-8-direction">8. Why most moves go north-east</h2>
+<p>From the traces: the centre of the next step's unserved riders minus the centre of this step's idle vehicles, averaged
+over the steps. In the baseline (no moves) the unserved riders sit <b>0.84 km east and 0.87 km north</b> of the idle
+vehicles, so the learned (+1, +1) direction points at them. With match first the east part shrinks to 0.25 km (north
+1.12 km); with match first + local inputs, 0.60 km east and 0.57 km north.</p>
+
+<h2 id="s-9-day">9. Day: the runs on the match-first line</h2>
+<p>All on the same config as Sections 3–7 (morning 06:00–10:00, 750 vehicles, 100 epochs, λ<sub>E</sub> 0 unless noted), each
+evaluated on the trace date and on the same five test dates. Each row builds on the one above it.</p>
+<table>
+  <tr><th>Run</th><th>Commit</th><th>SR (5 dates)</th><th>E (5 dates)</th><th>stranded per run</th><th>moves (1 date)</th><th>move length, median</th><th>movers / idle stayers: trip next step</th><th>training J, last 10</th></tr>
+  <tr><td>no match first (baseline)</td><td><code>c34ae06</code></td><td>42.9%</td><td>12.9%</td><td>23.0</td><td>0</td><td>–</td><td>–</td><td>–</td></tr>
+  <tr><td>match first</td><td><code>c4bdbcf</code></td><td>44.6%</td><td>16.7%</td><td>24.8</td><td>1,250</td><td>0.74 km</td><td>54.1% / 47.5%</td><td>0.565</td></tr>
+  <tr><td>match first, λ<sub>E</sub> 0.5 (Section 10)</td><td><code>c4bdbcf</code>, scratch config</td><td>43.4%</td><td>13.5%</td><td>21.8</td><td>289</td><td>–</td><td>57.1% / 42.7%</td><td>0.417 (other λ<sub>E</sub>)</td></tr>
+  <tr><td>+ stay logit (Section 11)</td><td><code>27649ff</code></td><td>44.7%</td><td>16.8%</td><td>29.6</td><td>1,415</td><td>0.74 km</td><td>51.7% / 46.5%</td><td>0.568</td></tr>
+  <tr><td>+ three levels (Section 11)</td><td><code>16f5b09</code></td><td>44.7%</td><td>17.0%</td><td>27.6</td><td>1,321</td><td>0.74 km</td><td>53.9% / 48.8%</td><td>0.568</td></tr>
+  <tr><td><b>+ the move x, y</b> (Section 12)</td><td><code>9ba1563</code></td><td class="new"><b>46.3%</b></td><td>22.6%</td><td>25.6</td><td>1,730</td><td>1.32 km</td><td class="new"><b>62.4%</b> / 48.6%</td><td><b>0.599</b></td></tr>
+</table>
+
+<h2 id="s-10-lambda">10. Match first at λ<sub>E</sub> 0.5: the 12-22 conclusion corrected</h2>
+<p>On 12-22 match first was built (<code>d535ddb</code>, with the local inputs, λ<sub>E</sub> 0.5) and moved nobody; that log
+concluded the order was not the main reason. Trained again on plain match first (<code>c4bdbcf</code>) with λ<sub>E</sub> 0.5
+(a scratch config, no code change):</p>
+<ul>
+  <li>It still moves: 289 repositions (one date), P(reposition) median 0.13 (start 0.15); SR 43.4%, E 13.5% (5 dates).</li>
+  <li>The moves fall steadily with λ<sub>E</sub>: 1,250 (0), 954 (0.1), 678 (0.25), 289 (0.5). The penalty is a dial, not a
+  switch; at 0.5 the gain of a one-cell move and its km cost nearly cancel.</li>
+  <li><b>Correction:</b> the order did matter. Moves need match first (a move no longer loses this step's rider) and a small
+  λ<sub>E</sub>. The 12-22 run had both λ<sub>E</sub> 0.5 and the local inputs, and ended on the zero side.</li>
+</ul>
+
+<h2 id="s-11-shares">11. The policy's shares: the stay logit, then three levels</h2>
+<table>
+  <tr><th>Step</th><th>Commit</th><th>Change</th><th>Result</th></tr>
+  <tr><td>Stay logit</td><td><code>27649ff</code></td><td>The network outputs the stay logit s (was fixed at 0):
+  (stay, reposition, go-charge) = softmax(s, r, g); 10 outputs (q<sub>1</sub>…q<sub>8</sub>, s, r); s starts at 0, so the start is
+  unchanged.</td><td>Same results (SR 44.7%, J 0.568): for stay vs reposition only r − s matters.</td></tr>
+  <tr><td>Three levels</td><td><code>16f5b09</code></td><td>The shares follow the step's order with match first: go-charge
+  before the matching, stay or move after it for the idle, then where to:
+  <div class="f">P(go) = σ(g),&nbsp; P(move | idle) = σ(r − s),&nbsp; P(j | move) = softmax(q)<br>
+  p<sub>stay</sub> = (1 − P(go))(1 − P(move)),&nbsp; p<sub>→j</sub> = (1 − P(go)) P(move) P(j | move)</div>
+  g = (θ<sub>k,t</sub> − battery level) / w, the learned bar. Only <code>action_shares</code> changed.</td>
+  <td>Same results (SR 44.7%). The single softmax had let s and r shift the go-charge odds by log(e<sup>s</sup> + e<sup>r</sup>),
+  but that shift was nearly constant per type and step (spread 0.03–0.05 logit units), so the bar θ absorbed it.
+  Now θ is exactly the battery level where P(go) = 0.5.</td></tr>
+</table>
+
+<h2 id="s-12-xy">12. The move x, y instead of the 8 destinations</h2>
+<p>On the three-level code, level 3 is the policy's continuous move again (as before 12-22); nothing else changed.</p>
+<table>
+  <tr><th>Part</th><th>Before (8 destinations)</th><th>Now (x, y)</th></tr>
+  <tr><td>Outputs</td><td>q<sub>1</sub>…q<sub>8</sub>, s, r</td><td>x, y (after tanh, the paper's scaling), s, r; all start at zero
+  weights, no exploration noise, as before</td></tr>
+  <tr><td>Shares</td><td>p<sub>→j</sub> for 8 cells</td><td>one reposition share p<sub>rep</sub> = (1 − P(go)) σ(r − s)</td></tr>
+  <tr><td>Training</td><td>moved mass into the destination cell, then the noise</td><td>moved (idle) mass lands around
+  points + reach<sub>k</sub> × (x, y) (kept within the unit disk), then the noise; the battery drops by that distance</td></tr>
+  <tr><td>Evaluation</td><td>an idle vehicle that drew a destination moves one cell</td><td>an idle vehicle that drew
+  reposition moves by x, y times its own reach (shuttle 3.7, car 8.3, scooter 3.0 km a step), then the noise</td></tr>
+</table>
+<p><code>1e1f195</code> first gave x, y the paper's exploration noise and random start weights; that run was stopped and
+<code>9ba1563</code> restored the other outputs' logic (no exploration, zero start). With x, y = 0 at the start, moving lands
+where staying does, so r − s gets no gradient until x, y move; it did not slow training (J 0.528 at epoch 10, three levels
+0.517).</p>
+<ul>
+  <li><b>Best SR so far: 46.3%</b> (five dates), +1.6 points over the 8 destinations and +3.4 over no match first.</li>
+  <li><b>Longer moves:</b> median 1.32 km (5–95%: 0.24–3.91 km); cars 1.54 km, shuttles 0.99 km, scooters 0.73 km. The
+  8 destinations could move one cell (0.56 or 0.79 km). The longest planned move is 4.6 km, under a car's 8.3 km reach.</li>
+  <li><b>Better-aimed moves:</b> 62.4% of movers get a trip next step (8 destinations 53.9%), idle stayers 48.6%. The
+  directions spread out (30% in the busiest one, was 60%).</li>
+  <li><b>The cost:</b> E 22.6% (was 17.0%), 2.85 km per rider served (was 2.68); λ<sub>E</sub> is 0, so the score does not
+  count it.</li>
+</ul>
+
+<h2 id="s-13-findings">13. Other findings of the day</h2>
+<ul>
+  <li><b>Where a repositioned vehicle lands.</b> In evaluation (the paper's code and ours) a moved vehicle goes by its move,
+  then gets the paper's noise: a truncated normal (std 0.0175, about 0.24 km) cut at the borders of the cell it lands in,
+  so it never changes cell. With the 8 destinations all 1,321 moves ended in the chosen neighbour cell, anywhere inside it.</li>
+  <li><b>Training spreads the noise differently.</b> The mass step (the paper's <code>_step_probabilistic</code>, our
+  <code>spread</code>) uses the normal over the cell borders, cut only at the map edge, around a random point of each cell;
+  about 57% of the moved and idle mass lands in a neighbouring cell each step (43% stays). Not changed; recorded here.</li>
+  <li><b>A busy vehicle cannot go to charge.</b> Go-charge applies only to vehicles free at the step's start, and the
+  matching does not look at the battery, so a busy vehicle with a low battery can keep taking riders until it strands
+  (shuttle #4 of the three-level trace: 9.9 km left at 09:00, P(go) 0.85, stranded at 09:40).</li>
+  <li><b>The viewer</b> (scratch, not committed) now shows P(matched) in the vehicle's cell, the three-level shares in the
+  step card, P(direction | move) as bars and a heatmap for the 8-direction runs, and the move x, y (card and chart) for
+  the x, y run.</li>
+</ul>
+
+<h2 id="s-14-next">14. Next (not done, to decide)</h2>
+<ul>
+  <li>Take the x, y version (<code>2026-12-23-xy-move</code>) as the base: merge it through a PR (it includes match first,
+  the stay logit and the three levels).</li>
+  <li>Choose the empty-km weight for the x, y version (E is 22.6% at λ<sub>E</sub> 0).</li>
+  <li>The training/evaluation difference in the movement noise (Section 13).</li>
+  <li>Busy vehicles that keep riding on a low battery (Section 13).</li>
+</ul>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-23): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>

@@ -35,6 +35,8 @@
 <!-- Xun Li let Claude modify (2026-12-18): new Section 4d, the system dynamics step by step, as built vs the paper. -->
 <!-- Xun Li let Claude modify (2026-12-19): new Section 3a, the vehicle configuration selected for the Melbourne scenario
      (measured and claimed), linked to docs/av_type_selection.html for the evidence. -->
+<!-- Xun Li let Claude modify (2026-12-24): new Section 3b, two ways to compute the fleet size (Little's law,
+     Jusup et al.'s fleet-to-demand ratio); the main scenario is now k = 1.0 (3,000 vehicles). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -171,7 +173,8 @@
 <h3 id="sec-3a">3a. Selected configuration (Melbourne scenario, 2026-12-19)</h3>
 <p>The values below replace the assumed ones in the table above. Each value, its derivation and the highlighted evidence are in
 <a href="av_type_selection.html">AV type selection for the Melbourne scenario: results and evidence</a>.</p>
-<p><b>Measured scenario</b> (vehicles as they run today; the main scenario), <code>--fleet_ratio 0.25</code> (750 vehicles):</p>
+<p><b>Main scenario from 2026-12-24:</b> <code>--fleet_ratio 1.0</code> (3,000 vehicles: 152 shuttles, 1,924 cars, 924 e-scooters), chosen in <a href="#sec-3b">Section 3b</a>. The 750 vehicles below are kept as the <code>k = 0.25</code> case.</p>
+<p><b>Measured scenario</b> (vehicles as they run today; the main scenario until 2026-12-23), <code>--fleet_ratio 0.25</code> (750 vehicles):</p>
 <pre style="background:#f6f8fa;border:1px solid var(--line);border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:12.5px"><code>fleet:
   types:
     shuttle: {vehicles: 38,  speed_empty: 11, speed_loaded: 11, range_km: 60,  battery_layers: 20,  charge: {kwh: 33, kw: 7.2}}  # Navya Arma/Autonom
@@ -192,6 +195,54 @@
     scooter: {vehicles: 231, speed_empty: 20, speed_loaded: 20, range_km: 60,  battery_layers: 20}                                # Lime ~1 kWh pack</code></pre>
 <p><b>Charging stations</b> (charging scenario 2, today's public network; both scenarios): robotaxis use <b>21</b> public CCS2 fast-charging stations and shuttles <b>19</b> of them, each with a 32 A socket added; e-scooters swap batteries at hubs at the rail stations. No Tesla sites. <b>Simplification:</b> every station is open 24/7 and has no queue, and each type charges at one power at every station (robotaxi 70 kW, shuttle 7.2 kW; the <code>charge.kw</code> values above). The station list, the opening hours found and the suitability checks are in Section 5 of <a href="av_type_selection.html">the AV type selection doc</a> (<code>docs/evidence/C13_charger_suitability_study_area.csv</code>, columns <code>model_car</code> and <code>model_shuttle</code>). How the model uses them: <a href="#sec-4e">Section 4e</a>.</p>
 <p class="muted">The measured scenario is in the three fleet configs under <code>configs/</code> (2026-12-19); the claimed one is not.</p>
+
+<h3 id="sec-3b">3b. Fleet size: two ways to compute it (2026-12-24)</h3>
+<p>There is no AV fleet and no taxi count for this demand: the requests are 10% of the AToM train-feeder trips, and AToM has
+no taxi or rideshare mode. The fleet is therefore set from the demand, \(L = k\,D_{\mathrm{peak}}\), where
+\(D_{\mathrm{peak}} = 3{,}000\) riders is the busiest 20-min step of the training data (<code>fleet.peak_requests</code>) and
+\(k\) is <code>--fleet_ratio</code>. Two ways to choose \(k\):</p>
+
+<p><b>Method 1: Little's law (a lower bound).</b> In steady state, trips in progress = trips started per minute × minutes each
+trip lasts, and each trip in progress uses one vehicle:</p>
+<p>\[ L \;\ge\; s\,\lambda\,W \]</p>
+<ul>
+  <li>\(\lambda\): riders per minute at the peak, \(3{,}145 / 20 \approx 157\) (busiest step of the trace date, 08:40–09:00);</li>
+  <li>\(W\): minutes a served rider occupies a vehicle, pickup + ride, \(8.9\) min (mean of 9,172 served trips; car 6.5, shuttle 14.4, e-scooter 17.4);</li>
+  <li>\(s\): the target served share.</li>
+</ul>
+<table>
+  <tr><th>Target</th><th>Computation</th><th>\(L\)</th><th>\(k\)</th></tr>
+  <tr><td>95% in the busiest step</td><td>\(0.95 \times 157 \times 8.9\)</td><td>≈ 1,330</td><td>0.44</td></tr>
+  <tr><td>95% over 06:00–10:00</td><td>per-step capacity \(C = 20L/W\); \(\sum_t \min(D_t, C) = 0.95 \sum_t D_t\) gives \(C \approx 2{,}636\)</td><td>≈ 1,170</td><td>0.39</td></tr>
+  <tr><td>95% in the busiest step, one trip per vehicle per step (next step after free)</td><td>\(0.95 \times 3{,}145 / 0.86\) (about 14% of the vehicles still busy from the step before)</td><td>≈ 3,500</td><td>1.16</td></tr>
+</table>
+<p class="muted">A lower bound: every vehicle is busy all the time, with no idle time, repositioning, charging or waiting limit. The
+first two rows use the real trip time (several trips per vehicle per step); the third uses the next-step-after-free rule.</p>
+
+<p><b>Method 2: the base paper's fleet-to-demand ratio.</b> Jusup et al. (2025, Section 5.3) set \(L = 18{,}000\), "inferred as a
+20-minute fleet-size average from the dataset" of Shenzhen taxis, for about 12,000–18,000 requests per 20-min step: \(L \approx 1.0
+\times\) the busiest step's requests. They also assume that every trip ends within one step, so one trip per vehicle per step. The
+same ratio here is \(k = 1.0\), \(L = 3{,}000\). With one trip per vehicle per step the busiest step can serve at most
+\(\min(1, L/D_t)\): 100% on the average busiest step (3,000 riders), 95% on the trace date (3,145), 85% on the busiest date in the
+data (3,522).</p>
+
+<table>
+  <tr><th>\(k\)</th><th>\(L\)</th><th>From</th><th>Requests per vehicle-hour (06:00–10:00, trace date)</th></tr>
+  <tr><td>0.25</td><td>750</td><td>the earlier main scenario</td><td>6.5</td></tr>
+  <tr><td>0.39–0.44</td><td>1,170–1,330</td><td>Method 1, real trip time</td><td>3.7–4.2</td></tr>
+  <tr><td><b>1.0</b></td><td><b>3,000</b></td><td><b>Method 2 (main scenario)</b></td><td><b>1.6</b></td></tr>
+  <tr><td>1.16</td><td>≈ 3,500</td><td>Method 1, next step after free</td><td>1.4</td></tr>
+</table>
+<p class="muted">For comparison, the papers' fleets serve about 2–3 requests per vehicle-hour: Jusup et al. ≈ 2.5, Pilot &amp; Siddig
+(2025) ≈ 2.3, Iglesias et al. (2018) ≈ 2.75; Afèche et al. (2026) assume 4.</p>
+
+<p><b>Decision (2026-12-24): \(k = 1.0\), 3,000 vehicles, is the main scenario.</b> It follows the base paper (fleet ≈ the busiest
+step's requests, one trip per vehicle per step), and its capacity just matches the average peak, so where the vehicles are, which
+the policy controls, decides who is served. \(k = 0.25\) stays as a fleet-limited case and Method 1's \(k \approx 0.4\) as the
+theoretical minimum; results are reported over \(k\) as a sweep.</p>
+<p class="muted">Sources: Jusup et al. 2025 (arXiv 2503.24183, Section 5.3); Pilot &amp; Siddig 2025 (arXiv 2512.21731, Appendix D.2);
+Iglesias et al. 2018 (arXiv 1709.07032); Afèche, Benjaafar &amp; Zhao 2026 (arXiv 2611.07699, Appendix B.1); AToM, Jafari et al.
+2021 (arXiv 2112.12071). The rider counts and trip times are from the idle-floor evaluation trace (750 vehicles, one test date).</p>
 
 <h2>4. Formulas: paper vs proposed</h2>
 <p class="muted">How to read: in the Proposed column, <mark class="d">highlighted</mark> parts are exactly what differs from the paper; anything not highlighted is the same as the paper. <span class="tag new">NEW</span> rows have no counterpart in the paper (shaded green). The grey line under each cell says the change in words. <b>Code part</b> says which part of the code the row changes: <span class="part p1">1 Matching</span> (matching simulators and the training OT), <span class="part p2">2 Objective</span> (reward, constraints, barriers) and <span class="part p3">3 Env &amp; policy</span> (state, movement, actions). The last column defines the symbols used in that row (paper and proposed); all symbols are also listed in Section 5. <b>Distribution or count</b> says what kind of quantity the row works with: a <i>distribution</i> is shares of a fleet (summing to 1, or to the available share); a <i>count</i> is an absolute number (vehicles, seats, riders). <span class="dkb dc">distribution → count</span> marks rows where the paper used shares of the fleet and the proposal uses counts; <span class="dkb dd">distribution (same)</span> rows still use distributions; "–" rows are about single vehicles, rules or settings. The mean-field state itself stays a distribution for every type.</p>
