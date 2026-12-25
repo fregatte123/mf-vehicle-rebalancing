@@ -3,7 +3,7 @@
      the 2 km run and its revert, the JS term, the papers on repositioning and every fix tested, one branch each.
      Xun Li let Claude modify (2026-12-23): Sections 9-13 added in the day: match first at lambda_E 0.5, the stay logit,
      three levels, the move x, y instead of the 8 destinations; the next steps renumbered to 14.
-     Xun Li let Claude modify (2026-12-25): commit status: the match-first line and this log are pushed. -->
+     Xun Li let Claude modify (2026-12-25): commit status: the match-first line and this log are in main (PR #6, PR #7). -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Change log 2026-12-23 (2): repositioning fixes from the papers</title>
 <style>
@@ -55,9 +55,9 @@ repositioning is designed and learned, and test each possible fix on its own bra
 <code>c34ae06</code> (8 destinations, empty-km penalty off, no JS). Sections 9–13 were added in the day of 23 December:
 the runs that followed on the match-first line.</div>
 
-<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-25): nothing below is merged. The line match first → stay logit → three
-levels → move x, y (up to <code>9ba1563</code>) is <b>pushed</b> as part of branch <code>2026-12-24-next-step-after-free</code>
-(see <a href="change_log_2026-12-24_trip_rule_fleet_size_jusup.html">change log 2026-12-24</a>); the other branches are <b>local only</b>.
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-25): the line match first → stay logit → three
+levels → move x, y (up to <code>9ba1563</code>) is <b>in <code>main</code></b> via PR #6
+(see <a href="change_log_2026-12-24_trip_rule_fleet_size_jusup.html">change log 2026-12-24</a>); the other branches are <b>local only</b>, not merged.
 <table>
   <tr><th>Branch</th><th>Commits on top of its base</th><th>Fix</th></tr>
   <tr><td><code>2026-12-23-destinations-2km</code></td><td><code>7317867</code> λ<sub>E</sub> 0; <code>d4ecb70</code> 2 km; <code>c34ae06</code> revert of 2 km; <code>d293ac9</code> JS</td><td>evening work (Section 1); <code>c34ae06</code> is the clean base</td></tr>
@@ -75,7 +75,7 @@ levels → move x, y (up to <code>9ba1563</code>) is <b>pushed</b> as part of br
   <tr><td><code>2026-12-23-stay-logit</code></td><td>match first (<code>c4bdbcf</code>) + <code>27649ff</code></td><td>the stay logit from the network (Section 11)</td></tr>
   <tr><td><code>2026-12-23-three-level</code></td><td>stay logit + <code>16f5b09</code></td><td>three-level shares (Section 11)</td></tr>
   <tr><td><code>2026-12-23-xy-move</code></td><td>three levels + <code>1e1f195</code>, <code>9ba1563</code></td><td>the move x, y instead of the 8 destinations (Section 12)</td></tr>
-  <tr><td>This change log</td><td colspan="2"><span class="tag br">committed on branch <code>2026-12-23-docs-reposition-solutions</code></span> (from <code>main</code>), pushed on 25 December as part of <code>2026-12-25-docs-change-logs</code>; Sections 9–13 in a second commit</td></tr>
+  <tr><td>This change log</td><td colspan="2"><span class="tag cmt">in main via PR #7</span>; Sections 9–13 in a second commit</td></tr>
   <tr><td>Test configs, scripts, results</td><td colspan="2">kept local (scratch scripts, git-ignored results)</td></tr>
 </table></div>
 

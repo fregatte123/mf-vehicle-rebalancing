@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- Xun Li let Claude modify (2026-12-25): new file, change log of 2026-12-25: first-mile trips only, the first-mile
-     results against Jusup et al., and the page of all features. -->
+     results against Jusup et al., and the page of all features.
+     Xun Li let Claude modify (2026-12-25): commit status after PR #6 and PR #7 were merged. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Change log 2026-12-25: first mile only, comparison with Jusup, feature page</title>
 <style>
@@ -47,12 +48,12 @@
 <h1>Change log 2026-12-25: first mile only, comparison with Jusup, feature page</h1>
 <div class="muted">The work of 25 December 2026 (Melbourne time). Before: <a href="change_log_2026-12-24_trip_rule_fleet_size_jusup.html">change log 2026-12-24</a>. SR = riders served ÷ riders who asked; E = share of km without a rider. Every run: 06:00–10:00, 20-min steps.</div>
 
-<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-25): both branches below are pushed, <b>not merged</b>.
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-25): merged into <code>main</code>, code with PR #6 and docs with PR #7.
 <table>
   <tr><th>Part</th><th>Commit</th><th>Status</th></tr>
-  <tr><td><code>--segment FM | LM</code> and the station fix (Section 2)</td><td><code>71c6b9c</code></td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
-  <tr><td>Feature page <code>docs/fleet_features.html</code> (Section 5)</td><td><code>56ba384</code></td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
-  <tr><td>This change log and the list of logs</td><td>committed with it</td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-25-docs-change-logs</code></td></tr>
+  <tr><td><code>--segment FM | LM</code> and the station fix (Section 2)</td><td><code>71c6b9c</code></td><td><span class="tag cmt">in main via PR #6</span></td></tr>
+  <tr><td>Feature page <code>docs/fleet_features.html</code> (Section 5)</td><td><code>56ba384</code></td><td><span class="tag cmt">in main via PR #6</span></td></tr>
+  <tr><td>This change log and the list of logs</td><td><code>40f1a9b</code></td><td><span class="tag cmt">in main via PR #7</span></td></tr>
   <tr><td>First-mile data, configs, viewers, results</td><td></td><td><span class="tag rep">kept local</span> (scratch or git-ignored)</td></tr>
 </table>
 </div>
@@ -104,7 +105,7 @@
 <p>Do not compare these SR values with those of 24 December: the riders and the fleet are different.</p>
 
 <h2 id="s-5">5. Feature page <code>56ba384</code></h2>
-<p><code>docs/fleet_features.html</code> (on the code branch) lists every feature of the model and tags it <b>Parameter</b> (can be changed without touching the code) or <b>No parameter</b>:</p>
+<p><a href="fleet_features.html">fleet_features.html</a> lists every feature of the model and tags it <b>Parameter</b> (can be changed without touching the code) or <b>No parameter</b>:</p>
 <table>
   <tr><th>Section</th><th>Features</th></tr>
   <tr><td>Can control</td><td>34</td></tr>

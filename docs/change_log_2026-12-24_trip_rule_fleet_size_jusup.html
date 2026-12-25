@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- Xun Li let Claude modify (2026-12-25): new file, change log of 2026-12-24: one trip per step, the fleet size, the
-     comparison with Jusup et al. and the retrained main policy; also the idle floor of 2026-12-23, missing in that log. -->
+     comparison with Jusup et al. and the retrained main policy; also the idle floor of 2026-12-23, missing in that log.
+     Xun Li let Claude modify (2026-12-25): commit status after PR #6 and PR #7 were merged. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Change log 2026-12-24: one trip per step, fleet size, comparison with Jusup</title>
 <style>
@@ -47,15 +48,15 @@
 <h1>Change log 2026-12-24: one trip per step, fleet size, comparison with Jusup</h1>
 <div class="muted">The work of 24 December 2026 (Melbourne time), written on 25 December. Before: <a href="change_log_2026-12-23_reposition_solutions.html">change log 2026-12-23 (2)</a>. After: <a href="change_log_2026-12-25_first_mile_features.html">change log 2026-12-25</a>. SR = riders served ÷ riders who asked; E = share of km without a rider. Every run: 06:00–10:00, first and last mile, 20-min steps.</div>
 
-<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-25): both branches below are pushed, <b>not merged</b>.
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-25): merged into <code>main</code>, code with PR #6 and docs with PR #7.
 <table>
   <tr><th>Part</th><th>Commit</th><th>Status</th></tr>
-  <tr><td>Idle floor (23 December, Section 1)</td><td><code>f2db7a5</code></td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
-  <tr><td>One trip per step, next step after free (Section 3)</td><td><code>d8e6826</code></td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
-  <tr><td>Test switch <code>fleet.max_trip_steps</code> (Section 8)</td><td><code>8a0a180</code></td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
-  <tr><td>Test switch <code>fleet.reach_km</code> (Section 8)</td><td><code>e45c3e9</code>, committed on 25 December</td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
-  <tr><td>Design doc Section 3b, fleet size (Section 6)</td><td>its own commit, 25 December</td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-25-docs-change-logs</code></td></tr>
-  <tr><td>This change log</td><td>committed with it</td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-25-docs-change-logs</code></td></tr>
+  <tr><td>Idle floor (23 December, Section 1)</td><td><code>f2db7a5</code></td><td><span class="tag cmt">in main via PR #6</span></td></tr>
+  <tr><td>One trip per step, next step after free (Section 3)</td><td><code>d8e6826</code></td><td><span class="tag cmt">in main via PR #6</span></td></tr>
+  <tr><td>Test switch <code>fleet.max_trip_steps</code> (Section 8)</td><td><code>8a0a180</code></td><td><span class="tag cmt">in main via PR #6</span></td></tr>
+  <tr><td>Test switch <code>fleet.reach_km</code> (Section 8)</td><td><code>e45c3e9</code>, committed on 25 December</td><td><span class="tag cmt">in main via PR #6</span></td></tr>
+  <tr><td>Design doc Section 3b, fleet size (Section 6)</td><td><code>495b42c</code></td><td><span class="tag cmt">in main via PR #7</span></td></tr>
+  <tr><td>This change log</td><td><code>40f1a9b</code></td><td><span class="tag cmt">in main via PR #7</span></td></tr>
   <tr><td>Penalty on the stay and reposition scores (Section 1)</td><td><code>c6c440e</code>, reverted <code>1fb6022</code></td><td><span class="tag rep">given up</span>, local branch <code>2026-12-23-logit-penalty</code></td></tr>
   <tr><td>Test configs, viewers, scripts, results</td><td></td><td><span class="tag rep">kept local</span> (scratch or git-ignored)</td></tr>
 </table>
