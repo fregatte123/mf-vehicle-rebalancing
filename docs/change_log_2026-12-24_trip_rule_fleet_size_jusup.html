@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-25): new file, change log of 2026-12-24: one trip per step, the fleet size, the
+     comparison with Jusup et al. and the retrained main policy; also the idle floor of 2026-12-23, missing in that log. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change log 2026-12-24: one trip per step, fleet size, comparison with Jusup</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; --new: #f2faf4; --old: #fff5f5; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  td.old { background: var(--old); }
+  td.new { background: var(--new); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  pre { background: var(--bg); padding: 10px 12px; border-radius: 6px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .unc { background: #fff1c2; color: #7d4e00; }
+  .cmt { background: #d3f0dc; color: #1a6b35; }
+  .rep { background: #eaeef2; color: #59636e; }
+  .br { background: #ddf4ff; color: #0550ae; }
+  .commit { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: #fff; }
+  .commit table { margin: 6px 0 0; }
+  .f { font-family: "Times New Roman", serif; font-size: 16px; padding: 6px 14px; background: var(--bg); border-radius: 6px; margin: 8px 0; }
+
+  .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 18px 14px 24px; box-sizing: border-box; font-size: 13.5px; }
+  nav.toc .t { font-weight: 700; font-size: 13px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.35; margin: 1px 0; }
+  nav.toc a:hover { background: #eaeef2; }
+  nav.toc a.on { background: #ddf4ff; color: #0550ae; font-weight: 600; }
+  nav.toc .all { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+  nav.toc .all a { color: #0969da; }
+  h2, #commit { scroll-margin-top: 12px; }
+  @media (max-width: 600px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; } }
+  html, body { background: #fff; color-scheme: light; }
+  main { min-width: 0; width: 100%; box-sizing: border-box; overflow-x: auto; } td, th { overflow-wrap: anywhere; }
+</style>
+</head>
+<body><div class="layout"><nav class="toc"><div class="t">Contents</div><a href="#top">Change log 2026-12-24</a><a href="#commit">Commit status</a><a href="#s-1">1. Left from 23 December</a><a href="#s-2">2. Where repositioning can still help</a><a href="#s-3">3. One trip per step</a><a href="#s-4">4. Step length stays 20 min</a><a href="#s-5">5. Result with 750 vehicles</a><a href="#s-6">6. Fleet size: k = 1.0</a><a href="#s-7">7. Result with 3,000 vehicles</a><a href="#s-8">8. Comparison with Jusup</a><a href="#s-9">9. Main policy, 301 epochs</a><a href="#s-10">10. Viewers</a><a href="#s-11">11. Next</a><div class="all"><a href="change_logs.html" target="_top">← All change logs</a></div></nav><main id="top">
+
+<h1>Change log 2026-12-24: one trip per step, fleet size, comparison with Jusup</h1>
+<div class="muted">The work of 24 December 2026 (Melbourne time), written on 25 December. Before: <a href="change_log_2026-12-23_reposition_solutions.html">change log 2026-12-23 (2)</a>. After: <a href="change_log_2026-12-25_first_mile_features.html">change log 2026-12-25</a>. SR = riders served ÷ riders who asked; E = share of km without a rider. Every run: 06:00–10:00, first and last mile, 20-min steps.</div>
+
+<div class="commit" id="commit"><b>Commit status</b> (checked 2026-12-25): both branches below are pushed, <b>not merged</b>.
+<table>
+  <tr><th>Part</th><th>Commit</th><th>Status</th></tr>
+  <tr><td>Idle floor (23 December, Section 1)</td><td><code>f2db7a5</code></td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
+  <tr><td>One trip per step, next step after free (Section 3)</td><td><code>d8e6826</code></td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
+  <tr><td>Test switch <code>fleet.max_trip_steps</code> (Section 8)</td><td><code>8a0a180</code></td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
+  <tr><td>Test switch <code>fleet.reach_km</code> (Section 8)</td><td><code>e45c3e9</code>, committed on 25 December</td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-24-next-step-after-free</code></td></tr>
+  <tr><td>Design doc Section 3b, fleet size (Section 6)</td><td>its own commit, 25 December</td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-25-docs-change-logs</code></td></tr>
+  <tr><td>This change log</td><td>committed with it</td><td><span class="tag br">pushed, not merged</span> on <code>2026-12-25-docs-change-logs</code></td></tr>
+  <tr><td>Penalty on the stay and reposition scores (Section 1)</td><td><code>c6c440e</code>, reverted <code>1fb6022</code></td><td><span class="tag rep">given up</span>, local branch <code>2026-12-23-logit-penalty</code></td></tr>
+  <tr><td>Test configs, viewers, scripts, results</td><td></td><td><span class="tag rep">kept local</span> (scratch or git-ignored)</td></tr>
+</table>
+</div>
+
+<h2 id="s-1">1. Left from 23 December: idle floor and score penalty</h2>
+<p>Both were built in the afternoon of 23 December, after that day's log was written. 750 vehicles, 5 test dates.</p>
+<table>
+  <tr><th>Run</th><th>What it does</th><th>SR</th><th>E</th><th>Stranded per run</th></tr>
+  <tr><td>Move x, y (the best run in the 23 December log)</td><td></td><td>46.3%</td><td>22.6%</td><td>25.6</td></tr>
+  <tr><td class="new">+ idle floor <code>f2db7a5</code></td><td class="new">In training at most 95% of a cell's vehicles are matched, so full cells also learn what an idle vehicle should do. Testing is unchanged</td><td class="new"><b>46.5%</b></td><td class="new">19.4%</td><td class="new">28.8</td></tr>
+  <tr><td>+ penalty on the two scores <code>c6c440e</code></td><td>Keeps the stay and reposition scores close. Repositions fell from 1,684 to 1,221; reverted</td><td>45.1%</td><td>17.2%</td><td>29.0</td></tr>
+  <tr><td>No rebalancing</td><td></td><td>41.5%</td><td>13.4%</td><td>83.0</td></tr>
+</table>
+
+<h2 id="s-2">2. Where repositioning can still help</h2>
+<p>Counted on the trace date with the idle-floor policy and 750 vehicles (SR 46.7%). No code change.</p>
+<ul>
+  <li><b>60% of repositions are followed by a match</b> at the next step (844 of 1,417). For idle vehicles it is 57% (294 of 512).</li>
+  <li><b>Better repositioning could serve at most about 455–555 more riders</b> on that date, about +2 to +3 SR points. It is an upper bound, because it uses hindsight about where riders appear.</li>
+  <li><b>The peak is limited by the fleet, not by repositioning.</b> From 07:20 to 09:20 almost every vehicle is already busy.</li>
+</ul>
+
+<h2 id="s-3">3. One trip per step, "next step after free" <code>d8e6826</code></h2>
+<table>
+  <tr><th></th><th>Before</th><th>Now</th></tr>
+  <tr><td>Testing</td><td>A vehicle is free the minute its trip ends, so it can make several trips in one step</td><td>At most one trip per step. The vehicle waits at the drop-off and is free at the first step start after its trip ends</td></tr>
+  <tr><td>Training</td><td><code>trips_per_step: 2</code></td><td><code>trips_per_step: 1</code></td></tr>
+  <tr><td>Statistics</td><td></td><td>Real trip minutes and minutes held after trips, per step and type, saved and printed per run</td></tr>
+</table>
+<p><b>Why:</b> the policy acts only at step starts. A vehicle that became free inside a step was controlled by the matching alone until the next step.</p>
+<p><b>Papers:</b></p>
+<table>
+  <tr><th>Paper</th><th>Step</th><th>Trip time</th></tr>
+  <tr><td>Pilot &amp; Siddig 2025, arXiv 2512.21731</td><td>2 min</td><td><b>The same rule, stated:</b> the vehicle waits at the drop-off until the next decision epoch. They also let a busy vehicle book its next rider; ours does not</td></tr>
+  <tr><td>Al-Kanj, Nascimento &amp; Powell 2020, arXiv 1810.08124</td><td>15 min</td><td>Implied only: decisions at epochs, busy cars left out; the rounding is not stated</td></tr>
+  <tr><td>Gammelli et al. 2021, arXiv 2104.11434</td><td>not checked</td><td>In their code: trip time rounded to the nearest step, at least 1</td></tr>
+  <tr><td>Jusup et al. 2025, arXiv 2503.24183</td><td>20 min</td><td>Every trip ends within its step</td></tr>
+</table>
+
+<h2 id="s-4">4. Step length stays 20 min</h2>
+<p>The rule makes a vehicle wait about half a step after each trip. Shorter steps cut the wait but need more memory, because training keeps every step until the end of the epoch.</p>
+<table>
+  <tr><th>Step</th><th>Mean wait after a trip</th><th>Steps in 06:00–10:00</th><th>Training memory</th></tr>
+  <tr><td class="new"><b>20 min (kept)</b></td><td class="new">9.4 min</td><td class="new">12</td><td class="new">5.2 GB, measured</td></tr>
+  <tr><td>15 min</td><td>6.9 min</td><td>16</td><td>about 6.8 GB</td></tr>
+  <tr><td>10 min</td><td>4.5 min</td><td>24</td><td>10.1 GB, measured with 24 steps</td></tr>
+  <tr><td>5 min</td><td>2.0 min</td><td>48</td><td>about 20 GB, estimated</td></tr>
+</table>
+<p>Waits are from the 9,172 trips of the trace date (mean real trip: 8.9 min). Memory grows by about 0.42 GB per step. <b>Decision:</b> 20 min for fast tests, 5 min later. That change needs new data and new values for every setting tied to the step.</p>
+
+<h2 id="s-5">5. Result of the rule with 750 vehicles</h2>
+<table>
+  <tr><th>5 test dates</th><th>No rebalancing</th><th>Policy</th><th>Gain</th></tr>
+  <tr><td>Several trips per step (before)</td><td>41.5%</td><td>46.5%</td><td>+5.0</td></tr>
+  <tr><td>One trip per step (now)</td><td>27.8%</td><td>30.0%</td><td>+2.2</td></tr>
+</table>
+<p>Per run, vehicles spend 858 h on trips and 928 h held after trips (9.8 min per trip), out of 3,000 vehicle-hours. The fleet is too small for this rule, so the fleet size was looked at next.</p>
+
+<h2 id="s-6">6. Fleet size: k = 1.0, 3,000 vehicles</h2>
+<p>There is no AV fleet or taxi count for this demand, so the fleet is set from the riders: vehicles = k × riders in the busiest step (3,000). Two ways to choose k, written into Section 3b of the <a href="heterogeneous_fleet_design.html">design doc</a>:</p>
+<table>
+  <tr><th>Method</th><th>Vehicles</th><th>k</th><th>Use</th></tr>
+  <tr><td>Little's law: 95% of the peak with real trip time, 0.95 × 157 riders/min × 8.9 min</td><td>about 1,330</td><td>0.44</td><td>A lower bound: every vehicle always busy</td></tr>
+  <tr><td>The same with one trip per step</td><td>about 3,500</td><td>1.16</td><td>What 95% at the peak would need</td></tr>
+  <tr><td class="new"><b>Jusup et al.: fleet ≈ riders in the busiest step</b></td><td class="new"><b>3,000</b></td><td class="new"><b>1.0</b></td><td class="new"><b>Main setting</b></td></tr>
+  <tr><td>Before</td><td>750</td><td>0.25</td><td>Kept as the case of a too small fleet</td></tr>
+</table>
+<p>750 vehicles means 6.5 requests per vehicle and hour; the papers read have about 2–3, and 3,000 vehicles gives 1.6. Melbourne studies (Dia &amp; Javanshour 2017) instead look for the smallest fleet that keeps every wait under 5 min.</p>
+
+<h2 id="s-7">7. Result with 3,000 vehicles</h2>
+<table>
+  <tr><th>5 test dates, one trip per step</th><th>No rebalancing</th><th>Policy, 100 epochs</th><th>Gain</th><th>E of the policy</th></tr>
+  <tr><td>750 vehicles</td><td>27.8%</td><td>30.0%</td><td>+2.2</td><td>22.5%</td></tr>
+  <tr><td class="new"><b>3,000 vehicles</b></td><td class="new"><b>64.2%</b></td><td class="new"><b>72.1%</b></td><td class="new"><b>+7.9</b></td><td class="new">33.7%</td></tr>
+</table>
+<p>On the trace date SR is 57–62% at the peak (08:20–09:00). At 08:40, 549 vehicles reposition or are idle while 1,353 riders are not served.</p>
+
+<h2 id="s-8">8. Comparison with Jusup et al.'s model</h2>
+<p>His original code, no change, on the same riders (checked for every date and step), 3,000 vehicles, no battery. The goal was to check that our algorithm is not worse, not to show that it is better. 10 fresh test dates, never used while developing:</p>
+<table>
+  <tr><th>Model</th><th>Epochs</th><th>No rebalancing</th><th>Policy</th><th>Gain</th></tr>
+  <tr><td>Jusup, with his accessibility constraint</td><td>201 (his stopping rule)</td><td>63.6%</td><td>56.5%</td><td>−7.1</td></tr>
+  <tr><td>Jusup, SR only</td><td>100</td><td>63.6%</td><td>64.1%</td><td>+0.5</td></tr>
+  <tr><td class="new">Jusup, SR only</td><td class="new">301 (his stopping rule)</td><td class="new">63.6%</td><td class="new"><b>78.3%</b></td><td class="new"><b>+14.7</b></td></tr>
+  <tr><td>Ours, battery on</td><td>100</td><td>63.4%</td><td>71.5%</td><td>+8.1</td></tr>
+  <tr><td>Ours, battery off</td><td>100</td><td>64.1%</td><td>70.9%</td><td>+6.8</td></tr>
+  <tr><td class="new">Ours, battery off</td><td class="new">301</td><td class="new">64.1%</td><td class="new"><b>77.2%</b></td><td class="new"><b>+13.1</b></td></tr>
+</table>
+<h3>Why ours was 7 points lower at first</h3>
+<table>
+  <tr><th>Test</th><th>What it changes</th><th>SR, 100 epochs</th><th>SR, 301 epochs</th><th>Finding</th></tr>
+  <tr><td>Ours, battery off</td><td></td><td>70.9%</td><td>77.2%</td><td><b>Training length was the main cause</b></td></tr>
+  <tr><td>Trip cap, <code>max_trip_steps: 1</code></td><td>Testing only: every vehicle is free at the next step start</td><td>74.7%</td><td>78.1%</td><td>Trips longer than a step cost up to 3.8 points; training does not know about them</td></tr>
+  <tr><td>Longer reach, <code>reach_km: 19.7</code></td><td>Training and testing: reposition anywhere on the map</td><td>71.3%</td><td>not run</td><td>Not the cause (+0.4)</td></tr>
+  <tr><td>Speed 2,000 km/h</td><td>Config only: trips under a minute, whole-map reach. The setting closest to his</td><td>not run</td><td>79.9% (stopped at 201)</td><td>Against his 78.3%: about the same</td></tr>
+</table>
+<p>No rebalancing is 67.0% with the trip cap and 66.8% at 2,000 km/h. Both switches are off by default and for tests only.</p>
+<div class="note"><b>Conclusion:</b> with the same training length the two algorithms perform about the same, and ours does it with trip times, limited reach and three vehicle types. Each model was trained once, so the spread between runs is unknown.</div>
+
+<h2 id="s-9">9. Main policy retrained for 301 epochs</h2>
+<p>Battery on, 3,000 vehicles, one trip per step, both test switches off. Training took 94 min.</p>
+<table>
+  <tr><th></th><th>5 development dates</th><th>10 fresh dates</th></tr>
+  <tr><td>No rebalancing</td><td>64.2%</td><td>63.4%</td></tr>
+  <tr><td>100 epochs</td><td>72.1% (+7.9)</td><td>71.5% (+8.1)</td></tr>
+  <tr><td class="new"><b>301 epochs</b></td><td class="new"><b>78.4% (+14.2)</b></td><td class="new"><b>77.6% (+14.2)</b></td></tr>
+</table>
+<p>E is 39–40% and 0.3–0.4 vehicles are stranded per run. On the trace date (SR 77.4%), 55% of repositions are matched at the next step.</p>
+
+<h2 id="s-10">10. Viewers (local, not committed)</h2>
+<ul>
+  <li><b>Action view, new page:</b> actions and riders per step; SR; what vehicles do after a reposition or after being idle; four distributions (go charge/swap by battery level, reposition by distance, matched by pickup distance and by trip distance); tables with a column picker and row selection.</li>
+  <li><b>Trajectory viewer:</b> several trips in one step are numbered; the time held after a trip has its own category; new filter "action at a step, then action at the next step". A click on a bar in the action view opens it with those vehicles.</li>
+</ul>
+
+<h2 id="s-11">11. Next (not done)</h2>
+<ul>
+  <li>Tell training about trips longer than a step. It is still too optimistic at the peak: at 08:20 it expects 84% of the fleet matched, testing gets 66% (battery off, 301 epochs).</li>
+  <li>Choose a weight for E. It is 0, so empty km cost nothing in training.</li>
+  <li>Report several fleet sizes (k), and later move to 5-min steps.</li>
+</ul>
+</main></div>
+<script>
+// Xun Li let Claude modify (2026-12-25): highlight the section in view in the left nav.
+(() => {
+  const links = [...document.querySelectorAll('nav.toc a[href^="#"]')], heads = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  const mark = () => { let cur = heads[0]; heads.forEach(h => { if (h && h.getBoundingClientRect().top < 90) cur = h; });
+    links.forEach((a, i) => a.classList.toggle('on', heads[i] === cur)); };
+  addEventListener('scroll', mark, {passive: true}); mark();
+})();
+</script>
+</body></html>
