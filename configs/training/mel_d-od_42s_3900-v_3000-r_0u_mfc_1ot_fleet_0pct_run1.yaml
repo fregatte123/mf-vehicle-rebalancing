@@ -81,9 +81,14 @@ fleet:                  # fleet training, no pooling (one rider per trip); the m
   # Xun Li let Claude modify (2026-12-21): reserve_km removed; charging: rule sends at charge_at x range (2026-12-20).
   charge_at: 0.2
   charge_to: 0.8         # a plug-in charge stops at 80% (fast charging slows above it)
-  trips_per_step: 2     # n_k, trips a vehicle can make in one 20-min step
+  # Xun Li let Claude modify (2026-12-24): 1, was 2: next step after free, one trip per step in evaluation too.
+  trips_per_step: 1     # n_k, trips a vehicle can make in one 20-min step
+  # Xun Li let Claude modify (2026-12-23): idle floor, training only: at most 1 - idle_floor of a cell's vehicles
+  # are matched, so repositioning is learned in full cells too (0 = off).
+  idle_floor: 0.05
   # Xun Li let Claude modify (2026-12-21): lambda_E, the weight of E = 1 - km with a rider / all km (2026-12-20).
-  objective: {lambda_E: 0.5}
+  # Xun Li let Claude modify (2026-12-23): 0, the empty-km penalty off so it does not affect the experiments; was 0.5.
+  objective: {lambda_E: 0}
   # Xun Li let Claude modify (2026-12-21): coverage off for the charging test (decided 2026-12-20); was weight: 1.
   coverage: {kappa: 1, eta: 0.25, margin: 0.05, weight: 0}   # seat coverage g_t >= 1 - eta, barrier flat past the margin
   # Xun Li let Claude modify (2026-12-21): epsilon 1% of the fleet stranded (2026-12-20); was 5% at the reserve band.

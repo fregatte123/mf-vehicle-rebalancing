@@ -190,11 +190,16 @@ class MelFleetModel:
         # Xun Li let Claude modify (2026-12-22): the softmax over stay, reposition and go-charge: the reposition share
         # it starts at.
         self.reposition_start = cfg.get('reposition_start', 0.15)
+        # Xun Li let Claude modify (2026-12-23): the training matched share is kept at most 1 - idle_floor (training
+        # only; 0 = off).
+        self.idle_floor = cfg.get('idle_floor', 0.0)
         self.charging = cfg.get('charging', 'policy')   # Xun Li let Claude modify (2026-12-21): no reserve_km
         if self.charging not in ('rule', 'policy'):
             raise SystemExit(f"fleet.charging is {self.charging!r}: use rule or policy")
         self.policy_charges = self.charging == 'policy'
         self.battery = cfg.get('battery', True)
+        # Xun Li let Claude modify (2026-12-24): test switch, the most steps a trip holds its vehicle (None: no limit)
+        self.max_trip_steps = cfg.get('max_trip_steps')
         self.B, self.tau_s, self.trips = cfg.get('battery_layers', 6), cfg.get('swap_steps', 1), cfg.get('trips_per_step', 1)
         # Xun Li let Claude modify (2026-12-18): bands per type.
         self.num_bands = np.array([x.get('battery_layers', self.B) for x in t], int)
@@ -206,6 +211,8 @@ class MelFleetModel:
         self.G, n = G, G * G
         self.pickup_km = self.side_km / G   # Xun Li let Claude modify (2026-12-18, 2026-12-21): training pickup, for E
         self.reach = self.v0 * self.step_h / self.side_km                # r_k: maximum move in one step, share of the side
+        if cfg.get('reach_km'):   # Xun Li let Claude modify (2026-12-24): test switch, every type moves up to reach_km
+            self.reach = np.full(len(self.v0), cfg['reach_km'] / self.side_km)
         self.tracked = [k for k in range(len(self.names)) if self.battery and self.range[k] > 0]
         # Xun Li let Claude modify (2026-12-18): band edges per type (battery_edges_km, else equal bands).
         self.band_edges_km = {}
@@ -220,19 +227,14 @@ class MelFleetModel:
                        for b in (range(self.num_bands[k]) if k in self.tracked else [None])]
         self.mu_dim = len(self.layers) * n
         lm = ~R.z['fm']                                                  # stations: the origin of every last-mile record
-        rail = np.unique(np.round(np.c_[(R.z['origin_x'][lm] - R.x0) / R.side, (R.z['origin_y'][lm] - R.y0) / R.side], 6), axis=0)
+        station_x, station_y = R.z['origin_x'][lm], R.z['origin_y'][lm]
+        if not lm.any():   # Xun Li let Claude modify (2026-12-25): first mile only, the stations are the trip ends
+            station_x, station_y = R.z['dest_x'], R.z['dest_y']
+        rail = np.unique(np.round(np.c_[(station_x - R.x0) / R.side, (station_y - R.y0) / R.side], 6), axis=0)
         c = (np.arange(G) + 0.5) / G
         centres = np.array([(a, b) for a in c for b in c])               # cell index = x_idx * G + y_idx
         self.cell_km = torch.tensor(cdist(centres, centres) * self.side_km, dtype=torch.float32)
-        # Xun Li let Claude modify (2026-12-22): the 8 neighbouring cells a vehicle can reposition to; per cell, each
-        # destination's cell index (unused off the map) and whether it is on the map; the km to each destination.
-        self.destination_offsets = np.array([(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)])
-        cell_x, cell_y = np.divmod(np.arange(n), G)                     # cell index = x_idx * G + y_idx
-        destination_x = cell_x[:, None] + self.destination_offsets[:, 0]
-        destination_y = cell_y[:, None] + self.destination_offsets[:, 1]
-        self.destination_on_map = (destination_x >= 0) & (destination_x < G) & (destination_y >= 0) & (destination_y < G)
-        self.destination_cell = np.clip(destination_x, 0, G - 1) * G + np.clip(destination_y, 0, G - 1)
-        self.destination_km = np.hypot(*self.destination_offsets.T) * self.side_km / G   # 0.56 or 0.79 km
+        # Xun Li let Claude modify (2026-12-23): the 8 destination tables removed (the move is x, y).
         # Xun Li let Claude modify (2026-12-19): each type's sites (charge_sites CSV, else the rail stations) and, per
         # cell, its nearest site: position, km, the whole trip there (to_nearest_site), one step towards it (one_step_*).
         self.to_nearest_site, self.nearest_site_km_t, self.nearest_site_xy, self.nearest_site_km = {}, {}, {}, {}
@@ -395,35 +397,41 @@ class MelFleetModel:
         p1 = env._apply_truncated_cdf(next_states[:, 1:2])
         return (p0.T @ (mu.reshape(-1, 1) * p1)).reshape(1, -1)
 
-    # Xun Li let Claude modify (2026-12-22): new method, the repositioned mass into its destination cells.
-    def arrive(self, m_to):
-        """m_to (cells, 8), the mass each cell sends to each destination -> (1, cells), the mass arriving in each
-        cell, before the movement noise (spread); off-map destinations carry no mass."""
-        arrived = torch.zeros(1, self.G * self.G, device=m_to.device)
-        return arrived.index_add(1, self.destination_cell_t, m_to.reshape(1, -1))
+    # Xun Li let Claude modify (2026-12-23): arrive (the mass into the 8 destination cells) removed: the move is x, y.
 
     # Xun Li let Claude modify (2026-12-22): new method (replaces go_share), one softmax over stay, reposition and
     # go-charge.
-    def action_shares(self, policy, k, t, level, actions, can_charge, on_map):
-        """Shares of stay, go-charge and each destination. (stay, reposition, go-charge) = softmax(0, r, go logit);
+    # Xun Li let Claude modify (2026-12-23): three levels in the order of the step (match first): go-charge before the
+    # matching, then stay or move for the idle, then where to (was one softmax over stay, reposition and go-charge).
+    def action_shares(self, policy, k, t, level, actions, can_charge):
+        """Shares of stay, go-charge and reposition. Xun Li let Claude modify (2026-12-23): three levels:
+        P(go) = sigmoid(go logit); P(move | not charging) = sigmoid(r - s); where to: the move x, y (actions[:, :2]);
+        so p_stay = (1 - P(go)) (1 - P(move)) and p_rep = (1 - P(go)) P(move) (was 8 destination shares p_to).
+        Xun Li let Claude modify (2026-12-23): s = the stay logit, a network output (actions[:, -2]; was fixed at 0);
         r = the reposition logit (actions[:, -1], see MelFleetPolicy.forward); go logit = (bar - battery level) /
         threshold_width, the bar = the type's threshold at window step t (learned, kept in [0, charge_to]), the level
-        a share of the range, masked where can_charge is False (also with charging: rule, whose rule sends first).
-        Xun Li let Claude modify (2026-12-22): the destination shares p_to[:, j] = P(reposition) x P(j | reposition),
-        P(j | reposition) = softmax(q) over the destinations on the map (on_map, one row per row of actions)."""
+        a share of the range, masked where can_charge is False (also with charging: rule, whose rule sends first)."""
         with torch.no_grad():
             policy.charge_threshold.clamp_(0.0, self.charge_to)
         rep_logit = actions[:, -1]                      # Xun Li let Claude modify (2026-12-22): r is the last output
+        stay_logit = actions[:, -2]                     # Xun Li let Claude modify (2026-12-23): s, before r
         bar = policy.charge_threshold[k, t]             # Xun Li let Claude modify (2026-12-22): no bar correction
         go_logit = ((bar - level) / self.threshold_width).expand_as(rep_logit)   # one per row, as rep_logit
         go_logit = torch.where(torch.as_tensor(can_charge, device=go_logit.device), go_logit,
                                torch.full_like(go_logit, -torch.inf))
-        logits = torch.stack([torch.zeros_like(rep_logit), rep_logit, go_logit], 1)
-        p_stay, p_rep, p_go = torch.softmax(logits, 1).unbind(1)
-        # Xun Li let Claude modify (2026-12-22): where to go, given reposition; off-map destinations get no share.
-        destination_logits = actions[:, :-1].masked_fill(~on_map, -torch.inf)
-        p_to = p_rep.unsqueeze(1) * torch.softmax(destination_logits, 1)
-        return p_stay, p_go, p_to
+        # Xun Li let Claude modify (2026-12-23): three levels (was p_stay, p_rep, p_go = softmax(s, r, go logit)).
+        p_go = torch.sigmoid(go_logit)                  # level 1, before the matching (0 where it cannot charge)
+        p_move = torch.sigmoid(rep_logit - stay_logit)  # level 2, an idle vehicle moves (after the matching)
+        p_stay = (1 - p_go) * (1 - p_move)
+        # Xun Li let Claude modify (2026-12-23): one reposition share, its move is x, y (was 8 destination shares).
+        p_rep = (1 - p_go) * p_move
+        return p_stay, p_go, p_rep
+
+    # Xun Li let Claude modify (2026-12-23): new method, the move x, y as before the 8 destinations (2026-12-22).
+    @staticmethod
+    def move_of(actions):
+        """The move x, y (actions[:, :2]) kept within the unit disk; times a type's reach, a share of the map side."""
+        return actions[:, :2] / torch.clamp(actions[:, :2].norm(dim=1, keepdim=True), min=1.0)
 
     @staticmethod
     def barrier(x, flat):
@@ -460,12 +468,7 @@ class MelFleetModel:
                                         for key, (bands, weights) in self.charge_band_weights.items()}
             self.kernel = torch.ones(1, 1, 3, 3, device=dev)
             self.points = env.perturb_cell_centers(env.cell_centers)
-            # Xun Li let Claude modify (2026-12-22): the destination tables on the device; the destinations by km.
-            self.destination_cell_t = torch.as_tensor(self.destination_cell.reshape(-1), device=dev)
-            self.destination_on_map_t = torch.as_tensor(self.destination_on_map, device=dev)
-            self.destination_km_t = torch.as_tensor(self.destination_km, dtype=torch.float32, device=dev)
-            self.destinations_by_km = [(km, torch.as_tensor(np.isclose(self.destination_km, km), device=dev))
-                                       for km in np.unique(np.round(self.destination_km, 9))]
+            # Xun Li let Claude modify (2026-12-23): the destination tables on the device removed (the move is x, y).
             # Xun Li let Claude modify (2026-12-18, 2026-12-19): per band, by init_battery (default: top band).
             self.mu = [env.mu.clone() if b is None else env.mu * float(self.init_band_share[k][b])
                        for k, b in self.layers]
@@ -497,6 +500,7 @@ class MelFleetModel:
         # Xun Li let Claude modify (2026-12-19): the policy runs only on rows with vehicles (eval mode: rows are
         # independent); empty rows get zeros (Xun Li let Claude modify (2026-12-22): they carry no mass).
         # Xun Li let Claude modify (2026-12-22): the outputs are q_1..q_8 and r (was move x, y, go-swap, p).
+        # Xun Li let Claude modify (2026-12-23): x, y, s and r (was q_1..q_8, s and r).
         all_rows = torch.cat(rows)
         has_vehicles = (torch.cat(group_mass, 1) > 0).reshape(-1)
         live_actions = policy(all_rows[has_vehicles], torch.cat(self.mu_seen_by_policy(self.mu), 1), demand,
@@ -513,7 +517,10 @@ class MelFleetModel:
             # Xun Li let Claude modify (2026-12-22): stay, go-charge and the 8 destinations (was: a move and p).
             level = float(self.band_mid_share[k][b]) if b is not None else 0.0
             can_charge = self.policy_charges and b is not None
-            p_stay, p_go, p_to = self.action_shares(policy, k, step, level, a, can_charge, self.destination_on_map_t)
+            # Xun Li let Claude modify (2026-12-23): one reposition share and its landing point, the move x, y times
+            # the type's reach (as before the 8 destinations; was the 8 destination shares).
+            p_stay, p_go, p_rep = self.action_shares(policy, k, step, level, a, can_charge)
+            nxt = torch.clamp(self.points + self.reach[k] * self.move_of(a), 0.0, 1.0)
             if self.policy_charges or b is None:
                 p_swap, keep = p_go.reshape(1, -1), 1.0
             else:
@@ -522,47 +529,57 @@ class MelFleetModel:
                 rule_sends = torch.tensor(b <= self.rule_band[k], device=dev).reshape(1, -1)
                 p_swap = rule_sends.float()
                 keep = 1 - p_swap                        # Xun Li let Claude modify (2026-12-22): the rule sends first
-            m_swap, m_av = p_swap * mu, keep * p_stay.reshape(1, -1) * mu
-            m_to = (keep * mu).reshape(-1, 1) * p_to     # (cells, 8): the mass sent to each destination
+            # Xun Li let Claude modify (2026-12-22): match first: all but go-charge enter the matching; the idle mass
+            # splits after it, by the shares given not going to charge (stay, reposition).
+            not_charging = p_stay + p_rep                # = 1 - p_go; Xun Li let Claude modify (2026-12-23): p_rep
+            m_swap, m_av = p_swap * mu, keep * not_charging.reshape(1, -1) * mu
+            # Xun Li let Claude modify (2026-12-23): stay, reposition (was stay, the 8 destinations).
+            idle_shares = torch.stack([p_stay, p_rep], 1) / torch.clamp(not_charging, min=1e-12)[:, None]
             available = available + self.share[k] * m_av
-            parts.append((k, b, m_to, m_to.sum(1).reshape(1, -1), m_av, m_swap))   # m_to.sum: repositioned
+            # Xun Li let Claude modify (2026-12-23): + the landing point nxt.
+            parts.append((k, b, (idle_shares, nxt), None, m_av, m_swap))   # filled in after the matching
         # matching: the paper's optimal transport, all types' available vehicles (trips per step each) to the demand
         supply = self.trips * available
         matched = env.mf_matching.get_matched_proportions(supply, demand)
         matched = torch.as_tensor(np.asarray(matched), dtype=torch.float32, device=dev).reshape(1, -1)
+        # Xun Li let Claude modify (2026-12-23): idle floor: at least idle_floor of each cell's available vehicles is
+        # left idle, so the stay / move share and the move x, y get a gradient also where all would be matched.
+        matched = torch.clamp(matched, max=1 - self.idle_floor)
         # moves
         new = [torch.zeros(1, n, device=dev) for _ in self.layers]
         rep_next, mat_next, idle_next = (torch.zeros(1, n, device=dev) for _ in range(3))
         mean_trip_km = mean_trip_km_t.cpu().numpy()      # from each cell
-        for k, b, m_to, m_rep, m_av, m_swap in parts:
+        for part, (k, b, (idle_shares, nxt), _, m_av, m_swap) in enumerate(parts):
             i, w = index[(k, b)], self.share[k]
+            m_mat, m_idle = matched * m_av, (1 - matched) * m_av   # Xun Li let Claude modify (2026-12-21): no held
+            # Xun Li let Claude modify (2026-12-22): match first: the idle mass stays or goes to the 8 destinations.
+            # Xun Li let Claude modify (2026-12-23): the idle mass stays or moves to its landing point nxt.
+            m_rep = m_idle * idle_shares[:, 1].reshape(1, -1)     # the idle mass that moves
+            m_idle = m_idle * idle_shares[:, 0].reshape(1, -1)    # the idle mass that stays
+            parts[part] = (k, b, nxt, m_rep, m_av, m_swap)
             # Xun Li let Claude modify (2026-12-21): km repositioning and to a site, for E.
-            # Xun Li let Claude modify (2026-12-22): each destination's km (was the km to the landing point).
-            self.km_driven['reposition'] = self.km_driven['reposition'] + w * (m_to * self.destination_km_t).sum()
+            # Xun Li let Claude modify (2026-12-23): the km to the landing point (was each destination's km).
+            move_km_t = (nxt - self.points).norm(dim=1) * self.side_km
+            self.km_driven['reposition'] = self.km_driven['reposition'] + w * (m_rep * move_km_t).sum()
             if b is not None:
                 to_site_km = (torch.as_tensor(self.one_step_km[k], dtype=torch.float32, device=dev)
                               if k in self.charge_each_step else self.nearest_site_km_t[k])
                 self.km_driven['charge'] = self.km_driven['charge'] + w * (m_swap * to_site_km).sum()
-            m_mat, m_idle = matched * m_av, (1 - matched) * m_av   # Xun Li let Claude modify (2026-12-21): no held
             if b is None:
                 # Xun Li let Claude modify (2026-12-18): self.spread (same math, faster) instead of env._step_probabilistic.
-                # Xun Li let Claude modify (2026-12-22): the repositioned mass into its destination cells, then the
-                # movement noise around their centres (was: spread around the landing point).
-                r_ = self.spread(env, self.points, self.arrive(m_to))
+                # Xun Li let Claude modify (2026-12-23): the movement noise around the landing point (was: into the
+                # destination cells, then around their points).
+                r_ = self.spread(env, nxt, m_rep)
                 t_, s_ = m_mat @ od, self.spread(env, self.points, m_idle)
                 new[i] = new[i] + r_ + t_ + s_
             else:
                 # Xun Li let Claude modify (2026-12-18): the battery drops by the km driven (also the trip below).
-                # Xun Li let Claude modify (2026-12-22): repositioned: by each destination's km, then the movement
-                # noise once per band (was: by the km to the landing point).
-                landed = {}
-                for km, same_km in self.destinations_by_km:
-                    arrived = self.arrive(m_to * same_km)
-                    for band, wt in self.bands_after_drive(k, b, km, dev):
-                        landed[band] = landed.get(band, 0) + wt * arrived
+                # Xun Li let Claude modify (2026-12-23): repositioned: by the km to the landing point, then the movement
+                # noise around it (as before the 8 destinations).
+                move_km = move_km_t.detach().cpu().numpy()
                 r_, t_ = 0, 0
-                for band, mass in landed.items():
-                    x = self.spread(env, self.points, mass)
+                for band, wt in self.bands_after_drive(k, b, move_km, dev):
+                    x = self.spread(env, nxt, wt * m_rep)
                     if band < 0:                         # Xun Li let Claude modify (2026-12-21): ran out, stranded
                         self.stranded[k] = self.stranded[k] + x
                         continue
@@ -644,7 +661,8 @@ class MelFleetModel:
         mu_rep = sum(self.share[k] * m_rep for k, b, _, m_rep, _, _ in parts)
         mu_mat = sum(self.share[k] * matched * m_av for k, b, _, _, m_av, _ in parts)
         # Xun Li let Claude modify (2026-12-21): no held mass (the trip check removed).
-        mu_idle = sum(self.share[k] * (1 - matched) * m_av for k, b, _, _, m_av, _ in parts)
+        # Xun Li let Claude modify (2026-12-22): the idle mass that stays (match first: idle minus repositioned).
+        mu_idle = sum(self.share[k] * ((1 - matched) * m_av - m_rep) for k, b, _, m_rep, m_av, _ in parts)
         return None, None, None, mu_rep, mu_mat, mu_idle, rep_next, mat_next, idle_next, matched, lifted
 
     # Xun Li let Claude modify (2026-12-16): the fleet evaluation, called by hooks A, B and C in the evaluation part of
@@ -675,9 +693,11 @@ class MelFleetModel:
 
     def eval_policy(self, env, step, policy):
         """Hook A: the policy the paper's step calls. A MelFleetPolicy gets each vehicle's position, type and battery
-        layer, and mu per layer counted from the vehicles in service; one draw per vehicle picks go-charge, a
-        destination or stay, and its move is the destination's cell offset (Xun Li let Claude modify (2026-12-22): was
-        the move scaled to the vehicle's maximum distance). Another policy (no rebalancing) is used as it is and never
+        layer, and mu per layer counted from the vehicles in service; one draw per vehicle picks go-charge,
+        reposition or stay; a vehicle with no trip in the step moves at its end by its move x, y scaled to its maximum
+        distance, in after_step (Xun Li let Claude modify (2026-12-22): match first, before the matching; Xun Li let
+        Claude modify (2026-12-23): the move x, y again, was the destination's cell offset). Another policy (no
+        rebalancing) is used as it is and never
         sends a scooter to swap; the hard rule still does."""
         n_veh = env.ra_states.shape[0]
         if step == 0:                                    # a new day: types in blocks, full batteries, nothing pending
@@ -687,6 +707,8 @@ class MelFleetModel:
             self.soc *= np.random.uniform(low, high, n_veh)
             env.get_matched_states = lambda states, od: states   # matched vehicles stay at their rider's drop-off
         self.swap_draw = np.zeros(n_veh, bool)
+        # Xun Li let Claude modify (2026-12-22): match first: nobody repositions unless the fleet policy draws it.
+        self.reposition_draw, self.reposition_move = np.zeros(n_veh, bool), np.zeros((n_veh, 2))
         if not isinstance(policy, MelFleetPolicy):
             return policy
         fleet = self
@@ -720,20 +742,23 @@ class MelFleetModel:
             share = torch.tensor(fleet.soc / np.where(fleet.range > 0, fleet.range, 1)[fleet.kind], dtype=torch.float32,
                                  device=dev)
             can_charge = torch.from_numpy((layer >= 0) & fleet.policy_charges).to(dev)
-            on_map = torch.from_numpy(fleet.destination_on_map[cells]).to(dev)
-            p_stay, p_go, p_to = fleet.action_shares(policy, torch.from_numpy(fleet.kind).to(dev), step, share, a,
-                                                     can_charge, on_map)
+            # Xun Li let Claude modify (2026-12-23): one reposition share (was the 8 destination shares, on the map).
+            p_stay, p_go, p_rep = fleet.action_shares(policy, torch.from_numpy(fleet.kind).to(dev), step, share, a,
+                                                      can_charge)
             # Xun Li let Claude modify (2026-12-22): one draw per vehicle: go-charge, then destination 1..8, then stay
+            # Xun Li let Claude modify (2026-12-23): go-charge, then reposition, then stay.
             draw = np.random.random(n_veh)
-            go_share = p_go.detach().cpu().numpy()
-            edges = go_share[:, None] + np.cumsum(p_to.detach().cpu().numpy(), 1)   # where each destination ends
+            go_share, rep_share = p_go.detach().cpu().numpy(), p_rep.detach().cpu().numpy()
             fleet.swap_draw = draw < go_share                                      # go-charge
-            reposition = (go_share <= draw) & (draw < edges[:, -1])                # one of the destinations
-            destination = np.minimum((draw[:, None] >= edges).sum(1), edges.shape[1] - 1)
-            move = np.where(reposition[:, None], fleet.destination_offsets[destination] / fleet.G, 0.0)
-            move = torch.tensor(move, dtype=torch.float32, device=dev)             # the destination's cell offset
-            rep_flag = torch.from_numpy(reposition.astype(np.float32)).to(dev)     # 1 = reposition, 0 = not
-            return torch.cat([move, rep_flag.reshape(-1, 1)], 1)   # the paper's format
+            reposition = (go_share <= draw) & (draw < go_share + rep_share)       # reposition
+            # Xun Li let Claude modify (2026-12-23): the move x, y times the vehicle's own reach (share of the side).
+            move = fleet.move_of(a).detach().cpu().numpy() * fleet.reach[fleet.kind].reshape(-1, 1)
+            # Xun Li let Claude modify (2026-12-22): match first: the draw is kept; a vehicle with no trip this step
+            # moves at its end (after_step). The paper's step repositions nobody before the matching (flag 0; was: the
+            # destination's offset and flag 1).
+            fleet.reposition_draw = reposition
+            fleet.reposition_move = np.where(reposition[:, None], move, 0.0)   # Xun Li let Claude modify (2026-12-23)
+            return torch.zeros(n_veh, 3, device=dev)   # the paper's format: move x, y and the reposition flag
 
         return act
 
@@ -766,12 +791,29 @@ class MelFleetModel:
 
     def after_step(self, env, step, mask_controlled, matched_mask):
         """Hook C: battery used, trips that run past the step end, swap countdowns (full again at 0), the newly sent
-        scooters placed at their nearest station, the vehicles out of service put back into ra_states and mu."""
+        scooters placed at their nearest station, the vehicles out of service put back into ra_states and mu.
+        Xun Li let Claude modify (2026-12-22): first, the idle vehicles that drew reposition move to their destination
+        cell (match first). Xun Li let Claude modify (2026-12-23): by their move x, y (was the destination cell)."""
         vs, K, n = MelVehicleSimulator.current, len(self.names), len(self.kind)
         m = matched_mask.cpu().numpy()
         km = np.zeros(n)
         km[self.rep_idx] = self.rep_km[self.rep_idx]
         km[self.avail] += vs.km
+        # Xun Li let Claude modify (2026-12-22): match first: a vehicle free at the step's start, in service and with
+        # no trip in it, that drew reposition moves by its move now (with the movement noise; Xun Li let Claude modify
+        # (2026-12-23): the move x, y, was the destination cell). Its row
+        # in ra_states: after the repositioned and the matched ones, in the order of self.avail[~m].
+        idle = self.avail[~m]
+        moves = self.reposition_draw[idle] & (self.busy[idle] == 0)
+        self.moved_idx = idle[moves]
+        if len(self.moved_idx):
+            rows = torch.from_numpy(len(self.rep_idx) + int(m.sum()) + np.flatnonzero(moves)).to(env.ra_states.device)
+            start = torch.from_numpy(self.xy[self.moved_idx]).type(env.ra_states.dtype).to(env.ra_states.device)
+            step_to = torch.from_numpy(self.reposition_move[self.moved_idx]).type(start.dtype).to(start.device)
+            end = env.add_noise_to_states(torch.clamp(start + step_to, env.state_space[0], env.state_space[1]))
+            env.mu = env.mu - env.mf_deterministic_step(env.ra_states[rows]) + env.mf_deterministic_step(end)
+            env.ra_states[rows] = end
+            km[self.moved_idx] += (torch.linalg.norm(end - start, dim=1) * self.side_km).cpu().numpy()
         tracked = np.isin(self.kind, self.tracked)
         self.soc[tracked] -= km[tracked]
         busy = np.zeros(n, int)
@@ -829,7 +871,9 @@ class MelFleetModel:
                              stranded=per(np.flatnonzero(wait >= STRANDED_WAIT // 2)),
                              riders_stranded=per(self.avail, vs.riders_stranded),
                              # Xun Li let Claude modify (2026-12-21): km with a rider and to a site
-                             km_ride=per(self.avail, vs.km_ride), km_charge=per(np.arange(n), charge_km)))
+                             km_ride=per(self.avail, vs.km_ride), km_charge=per(np.arange(n), charge_km),
+                             # Xun Li let Claude modify (2026-12-24): real trip minutes and minutes held after trips
+                             trip_min=per(self.avail, vs.trip_min), held_min=per(self.avail, vs.held_min)))
         order = np.r_[self.rep_idx, self.avail[m], self.avail[~m], self.out_idx]   # the order of the new ra_states
         self.kind, self.soc, self.wait, self.busy = self.kind[order], self.soc[order], wait[order], busy[order]
 
@@ -854,14 +898,18 @@ class MelFleetModel:
         print(f'  riders served {served / max(riders, 1):.1%} (SR); km without a rider {empty:.1%} (E); '
               f'{km_all / max(served, 1):.2f} km per rider served; per run {a["stranded"][:, -1].sum() / runs:.1f} '
               f'vehicles and {a["riders_stranded"].sum() / runs:.1f} riders stranded')
+        # Xun Li let Claude modify (2026-12-24): the real time of the trips and the time held after them, per run.
+        trip_h, held_h = a['trip_min'].sum() / runs / 60, a['held_min'].sum() / runs / 60
+        print(f'  per run: trips {trip_h:,.0f} vehicle-h real, {held_h:,.0f} vehicle-h held after trips '
+              f'({60 * held_h / max(served / runs, 1):.1f} min per trip)')
 
 
 class MelVehicleSimulator(sim.GlobalVehicleSimulator):
     """GlobalVehicleSimulator whose vehicles have a type and are busy for their trip time (fleet evaluation). Replaces
     ra_init_vehicles (adds each vehicle's type and the round it is free from), get_available_vehicles (free = its trip
     has ended) and update_available_vehicles (a matched vehicle moves to its rider's drop-off and is busy for
-    pickup / empty speed + trip / loaded speed, then free again, also within the step). (No trip check any more,
-    Xun Li let Claude modify (2026-12-21).)"""
+    pickup / empty speed + trip / loaded speed, then free at the next step start; Xun Li let Claude modify (2026-12-24),
+    was: free again, also within the step). (No trip check any more, Xun Li let Claude modify (2026-12-21).)"""
 
     current = None
 
@@ -873,6 +921,8 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
         self.soc0, self.tracked = f.avail_soc.copy(), np.isin(self.kind, f.tracked)   # km left at the step start
         # Xun Li let Claude modify (2026-12-21): riders stranded and km with a rider, per vehicle.
         self.riders_stranded, self.km_ride = np.zeros(num_available, int), np.zeros(num_available)
+        # Xun Li let Claude modify (2026-12-24): real trip minutes and minutes held after trips, per vehicle.
+        self.trip_min, self.held_min = np.zeros(num_available), np.zeros(num_available)
         MelVehicleSimulator.current = self
 
     def km_left(self):
@@ -889,7 +939,12 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
         for j, pick_km, trip_km, x, y in MelMatchingProcess.trips:
             k = self.kind[j]
             minutes = 60 * (pick_km / f.v0[k] + trip_km / f.v1[k])
-            self.free_at[j] = round + max(1, np.ceil(minutes / f.round_min))
+            # Xun Li let Claude modify (2026-12-24): next step after free (Pilot & Siddig 2025): one trip per step,
+            # free at the first step start after the trip really ends (was: free at the round the trip ends).
+            trip_end = round + max(1, np.ceil(minutes / f.round_min))
+            self.free_at[j] = np.ceil(trip_end / f.num_rounds) * f.num_rounds
+            if f.max_trip_steps:   # Xun Li let Claude modify (2026-12-24): test, free by that many step starts
+                self.free_at[j] = min(self.free_at[j], (round // f.num_rounds + f.max_trip_steps) * f.num_rounds)
             self.vehicles[j, -2:] = (x, y)
             # Xun Li let Claude modify (2026-12-21): the battery runs out on this pickup or ride: its rider is
             # stranded and the vehicle takes no more trips (after_step strands it).
@@ -899,6 +954,10 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
             else:
                 self.trips[j] += 1
                 self.km_ride[j] += trip_km               # Xun Li let Claude modify (2026-12-21): km with a rider, for E
+                # Xun Li let Claude modify (2026-12-24): real trip minutes and the minutes held after the trip
+                self.trip_min[j] += minutes
+                # Xun Li let Claude modify (2026-12-24): never negative when max_trip_steps cuts a trip short
+                self.held_min[j] += max(0, self.free_at[j] - trip_end) * f.round_min
             self.km[j] += pick_km + trip_km
         self.round = round + 1
 
@@ -979,9 +1038,10 @@ class KeepInputTanh(nn.Tanh):
 class MelFleetPolicy(MFPolicy):
     """The paper's MFPolicy for the three-population fleet; its network and forward are kept. Changes: each row's state
     also holds the vehicle type (one-hot), its battery level and the share of a full battery needed to reach its
-    nearest site (Xun Li let Claude modify (2026-12-19)); its outputs are 8 destination logits q and the reposition
-    logit r, before tanh (Xun Li let Claude modify (2026-12-22): was move x, move y, go-swap and p; go-charge comes
-    from charge_threshold; see action_shares);
+    nearest site (Xun Li let Claude modify (2026-12-19)); its outputs are the move x, y (after tanh, with the paper's
+    scaling, no exploration), the stay logit s and the reposition logit r, before tanh (Xun Li let Claude modify
+    (2026-12-23): was 8 destination logits q, s and r; Xun Li let Claude modify (2026-12-22): was move x, move y,
+    go-swap and p; go-charge comes from charge_threshold; see action_shares);
     and mu (all layers) with the demand enters through one linear layer computed once per step. The
     first layer is then W_s s + W_e (E [mu; demand]), the same functions as the paper's W [s; mu; demand], but cheap
     for 8 x 625 rows."""
@@ -992,11 +1052,13 @@ class MelFleetPolicy(MFPolicy):
         f = MelFleetModel.current
         h = hidden_dims[0]
         # Xun Li let Claude modify (2026-12-22): the destination logits q; the next output is r (was move x, y, go-swap).
-        self.action_dim = len(f.destination_offsets)
+        # Xun Li let Claude modify (2026-12-23): the move x, y; the next outputs are s and r (was the 8 logits q).
+        self.action_dim = 2
         self.encoder = nn.Linear(f.mu_dim + num_cells, h, bias=False)
         # Xun Li let Claude modify (2026-12-19): + 2, battery level and site share; older checkpoints no longer load.
         self.model[0] = nn.Linear(state_dim + len(f.names) + 2 + h + (1 if non_stationary else 0), h)
-        self.model[-2] = nn.Linear(hidden_dims[-1], self.action_dim + 1)
+        # Xun Li let Claude modify (2026-12-23): + 2, s and r (was + 1, r); older checkpoints no longer load.
+        self.model[-2] = nn.Linear(hidden_dims[-1], self.action_dim + 2)
         self.model[-1] = KeepInputTanh()                 # Xun Li let Claude modify (2026-12-22)
         self.reset_weights()
         # Xun Li let Claude modify (2026-12-21): 1b, the go-charge threshold per type and window step (share of
@@ -1005,11 +1067,13 @@ class MelFleetPolicy(MFPolicy):
 
     # Xun Li let Claude modify (2026-12-22): new method, the outputs start at set values.
     def reset_weights(self):
-        """The paper's reset, then in every cell the destinations start equal (q = 0) and the reposition logit at
-        logit(fleet.reposition_start) (zero weights, set bias)."""
+        """The paper's reset, then in every cell the move starts at x, y = 0 and the reposition logit at
+        logit(fleet.reposition_start) (zero weights, set bias). Xun Li let Claude modify (2026-12-23): the stay
+        logit s starts at 0, so the start shares are as before (x, y = 0: was q = 0)."""
         super().reset_weights()
         output = self.model[-2]
-        if output.out_features == self.action_dim + 1:   # once __init__ has set the fleet's output layer
+        # Xun Li let Claude modify (2026-12-23): + 2 (was + 1).
+        if output.out_features == self.action_dim + 2:   # once __init__ has set the fleet's output layer
             f = MelFleetModel.current
             start_logit = np.log(f.reposition_start / (1 - f.reposition_start))
             with torch.no_grad():
@@ -1019,10 +1083,13 @@ class MelFleetPolicy(MFPolicy):
 
     def forward(self, states, mu, demand, exploration=None, step=None):
         z = self.encoder(torch.cat([mu, demand], 1))     # the fleet and the demand, once per step
-        super().forward(states, z, demand[:, :0], exploration, step)
+        # Xun Li let Claude modify (2026-12-23): no exploration noise (exploration=None), as for the other outputs.
+        actions = super().forward(states, z, demand[:, :0], None, step)
         # Xun Li let Claude modify (2026-12-22): the logits q_1..q_8 and r, before tanh, with no exploration noise
         # (was: move x, y, go-swap and p, with p's logit with charging: policy).
-        return self.model[-1].before_tanh
+        # Xun Li let Claude modify (2026-12-23): the paper's move x, y (tanh and scaling), then s and r before tanh
+        # (was q_1..q_8, s and r, all before tanh).
+        return torch.cat([actions[:, :2], self.model[-1].before_tanh[:, 2:]], 1)
 
 
 # Xun Li let Claude modify (2026-12-18): new function, the config for --fleet_ratio, --fleet_mix and --checkpoint.
