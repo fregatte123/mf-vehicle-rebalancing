@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-25): new file, the features of the fleet model: which have a switch, which are
+     built in, which are not implemented, and every difference from Jusup's model. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet features: what we can control and what is not implemented</title>
+<style>
+  :root { --ink: #1f2328; --ink2: #59636e; --line: #d1d9e0; --bg: #f6f8fa; --accent: #0969da; }
+  html, body { background: #fff; color-scheme: light; }
+  body { margin: 0; font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 36px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); scroll-margin-top: 60px; }
+  p { margin: 6px 0 10px; }
+  .muted { color: var(--ink2); font-size: 13.5px; }
+  .bar { position: sticky; top: 0; background: #fff; padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; z-index: 1; margin-top: 14px; font-size: 13.5px; }
+  .bar a { color: var(--accent); text-decoration: none; }
+  .bar button { font: inherit; padding: 3px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); cursor: pointer; }
+  .bar button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .bar .show { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 760px; margin: 8px 0 14px; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; vertical-align: top; text-align: left; }
+  th { background: var(--bg); }
+  tr:not(.group):hover td { background: #f3f8ff; }
+  tr.group td { background: #eaeef2; font-weight: 600; }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; overflow-wrap: anywhere; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 10px; white-space: nowrap; }
+  .par { background: #d3f0dc; color: #1a6b35; } .nopar { background: #fff; color: #59636e; border: 1px solid var(--line); }
+  .rew { background: #ddf4ff; color: #0550ae; } .reg { background: #fbefff; color: #6639ba; } .rule { background: #fff1c2; color: #7d4e00; }
+  .on { background: #d3f0dc; color: #1a6b35; } .off { background: #eaeef2; color: #59636e; } .mid { background: #fff1c2; color: #7d4e00; }
+  .note { background: #ddf4ff; border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin: 14px 0; }
+</style></head>
+<body><main>
+<h1>Fleet features: what we can control and what is not implemented</h1>
+<div class="muted">Written on 25 December 2026, checked against the code. "First-mile run" is <code>morning_fm_e100_k100</code> (06:00–10:00, 1,160 vehicles, 100 epochs) and its tests.</div>
+<div class="bar"><a href="#control">1. Can control (34)</a><a href="#built">2. Built in (15)</a><a href="#missing">3. Not implemented (13)</a><a href="#tried">4. Tried, not used (10)</a><a href="#jusup">5. Ours against Jusup</a>
+<span class="show">Show in 1 and 2: <button data-show="all" aria-pressed="true">all</button><button data-show="training" aria-pressed="false">training</button><button data-show="testing" aria-pressed="false">testing</button></span></div>
+
+<p class="muted" style="margin-top:12px">Every feature in sections 1 to 4 has a tag:  <span class="tag par">Parameter</span> means you can change it in the config or on the command line, without touching the code.  <span class="tag nopar">No parameter</span> means it needs a code change.</p>
+
+<h2 id="control">1. Features we can control</h2>
+<p>Each has a switch or a value in the config (<code>fleet.…</code>) or on the command line (<code>--…</code>). Command-line options without a script name belong to <code>adapters/mel_simulator.py</code>.</p>
+<div class="scroll"><table><tr><th>Feature</th><th>Acts in</th><th>How to control it</th><th>First-mile run</th><th>Jusup</th></tr>
+<tr class="group"><td colspan="5">Demand and fleet</td></tr>
+<tr data-where=both><td><b>First-mile or last-mile trips only</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>--segment FM</code> or <code>LM</code> in <code>adapters/mel_dataset.py</code>; without it: both</td><td><span class="tag on">ON</span> first mile</td><td>No such option (in our comparison he gets the same trips)</td></tr>
+<tr data-where=both><td><b>Time window</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.time_window: [start, end]</code>; without it: the whole day</td><td><span class="tag on">ON</span> 06:00–10:00</td><td>Only the number of steps (<code>horizon</code>), always from the first step</td></tr>
+<tr data-where=both><td><b>Step length</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>--step_min</code> in <code>adapters/mel_dataset.py</code> (rebuilds the data)</td><td>20 min</td><td>Same data, 20 min</td></tr>
+<tr data-where=both><td><b>AV share of the demand</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>--share</code> in <code>adapters/mel_dataset.py</code></td><td>10%</td><td>Same data, 10%</td></tr>
+<tr data-where=both><td><b>Fleet size</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>--fleet_ratio k</code>: vehicles = k × <code>fleet.peak_requests</code></td><td>k = 1.0, 1,160 vehicles</td><td>Yes, <code>num_vehicles</code></td></tr>
+<tr data-where=both><td><b>Vehicle types and their mix</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.types</code>, <code>--fleet_mix</code></td><td><span class="tag on">ON</span> 59 shuttles, 744 cars, 357 e-scooters</td><td>One type</td></tr>
+<tr data-where=testing><td><b>Dates to replay</b> <span class="tag par">Parameter</span></td><td>Testing</td><td><code>--dates</code></td><td>5 development + 10 fresh dates</td><td>Same dates in our comparison</td></tr>
+<tr class="group"><td colspan="5">Speed and trip time</td></tr>
+<tr data-where=both><td><b>Speed per type</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>speed_empty</code> in <code>fleet.types</code>, km/h</td><td><span class="tag on">ON</span> shuttle 11, car 25, e-scooter 9</td><td>No speed</td></tr>
+<tr data-where=testing><td><b>Speed with a rider</b> <span class="tag par">Parameter</span></td><td>Testing</td><td><code>speed_loaded</code> in <code>fleet.types</code>, km/h</td><td><span class="tag on">ON</span> same as above</td><td>No speed</td></tr>
+<tr data-where=testing><td><b>Trip length cap (test switch)</b> <span class="tag par">Parameter</span></td><td>Testing</td><td><code>fleet.max_trip_steps</code>, most steps a trip holds its vehicle</td><td><span class="tag off">OFF</span> so a trip holds its vehicle for its real time, which can be several steps</td><td>Always 1 step</td></tr>
+<tr class="group"><td colspan="5">Matching</td></tr>
+<tr data-where=both><td><b>Matching radius</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>num_matching_cell_neighbors</code> in <code>mf_matching_cfg</code> (training) and <code>real_world_matching_cfg</code> (testing)</td><td>1 cell around the vehicle's cell; in testing at most 834 m</td><td>Same</td></tr>
+<tr data-where=testing><td><b>How long a rider waits</b> <span class="tag par">Parameter</span></td><td>Testing</td><td><code>waiting_rounds</code> in <code>real_world_matching_cfg</code>, minutes</td><td>5 min</td><td>Same</td></tr>
+<tr class="group"><td colspan="5">Reposition</td></tr>
+<tr data-where=both><td><b>Max reposition distance per step</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>speed_empty</code> × step length, for each type</td><td><span class="tag on">ON</span> shuttle 3.7 km, car 8.3 km, e-scooter 3.0 km</td><td>No limit: anywhere on the map in one step</td></tr>
+<tr data-where=both><td><b>Longer reach (test switch)</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.reach_km</code>: one distance in km for every type, instead of the limits above</td><td><span class="tag off">OFF</span> so the limits above apply: shuttle 3.7 km, car 8.3 km, e-scooter 3.0 km</td><td>None</td></tr>
+<tr data-where=both><td><b>Movement noise</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>model.control_std</code>, share of the map side</td><td><span class="tag on">ON</span> 0.0175, about 240 m: a small random shift when a vehicle repositions or stays idle</td><td>Same</td></tr>
+<tr data-where=training><td><b>Reposition share at the start</b> <span class="tag par">Parameter</span></td><td>Training</td><td><code>fleet.reposition_start</code></td><td>15% (default)</td><td>None: his network starts at random</td></tr>
+<tr class="group"><td colspan="5">Pooling</td></tr>
+<tr data-where=training><td><b>Seat coverage</b> <span class="tag par">Parameter</span></td><td>Training</td><td><code>fleet.coverage</code>: <code>weight</code> (0 = off), <code>eta</code>, <code>kappa</code>, <code>margin</code></td><td><span class="tag off">OFF</span> so training does not check for free seats near riders. Each vehicle counts as one seat until pooling is built</td><td>None</td></tr>
+<tr class="group"><td colspan="5">Battery and charging</td></tr>
+<tr data-where=both><td><b>Battery</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.battery</code> or <code>--battery on / off</code></td><td><span class="tag on">ON</span> </td><td>No battery</td></tr>
+<tr data-where=both><td><b>Range per type</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>range_km</code>, <code>battery_layers</code> in <code>fleet.types</code></td><td>60 / 330 / 30 km</td><td>None</td></tr>
+<tr data-where=both><td><b>Random start battery</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.init_battery: [low, high]</code>; without it: full</td><td><span class="tag on">ON</span> 20–100% of the range</td><td>None</td></tr>
+<tr data-where=both><td><b>Who decides go charge/swap</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.charging</code> or <code>--charging policy / rule</code></td><td>policy</td><td>None</td></tr>
+<tr data-where=both><td><b>Battery level for go charge/swap</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.charge_at</code>: with rule, the fixed level; with policy, the level its learned threshold starts from</td><td>20%</td><td>None</td></tr>
+<tr data-where=both><td><b>Threshold width</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.threshold_width</code>: how sharply the chance of go charge/swap rises below the threshold</td><td>0.03 (default)</td><td>None</td></tr>
+<tr data-where=both><td><b>Level where charging stops</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.charge_to</code></td><td>80%</td><td>None</td></tr>
+<tr data-where=both><td><b>Swap time</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.swap_steps</code></td><td>1 step</td><td>None</td></tr>
+<tr data-where=both><td><b>Charging power and sites</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>charge</code>, <code>charge_sites</code> in <code>fleet.types</code></td><td>real sites for cars and shuttles; e-scooters swap at rail stations</td><td>None</td></tr>
+<tr data-where=both><td><b>Battery groups the policy sees</b> <span class="tag par">Parameter</span></td><td>Training + testing</td><td><code>fleet.policy_groups</code></td><td>10 edges, finer near empty</td><td>None</td></tr>
+<tr class="group"><td colspan="5">What training rewards or limits</td></tr>
+<tr data-where=training><td><b>Stranded penalty</b> <span class="tag reg">Regularization</span> <span class="tag par">Parameter</span></td><td>Training</td><td><code>fleet.battery_reserve</code>: <code>epsilon</code> (limit), <code>weight</code> (0 = off)</td><td><span class="tag on">ON</span> limit 1% of the fleet, weight 1</td><td>None</td></tr>
+<tr data-where=training><td><b>Empty-km cost (E)</b> <span class="tag rew">Reward</span> <span class="tag par">Parameter</span></td><td>Training</td><td><code>fleet.objective.lambda_E</code> (0 = off)</td><td><span class="tag off">OFF</span> so training does not punish empty km; testing still reports E</td><td>None</td></tr>
+<tr data-where=training><td><b>Idle floor</b> <span class="tag reg">Regularization</span> <span class="tag par">Parameter</span></td><td>Training</td><td><code>fleet.idle_floor</code> (0 = off)</td><td><span class="tag on">ON</span> 5% of each cell's vehicles</td><td>None</td></tr>
+<tr data-where=training><td><b>Trips per vehicle per step</b> <span class="tag rule">Trip rule</span> <span class="tag par">Parameter</span></td><td>Training</td><td><code>fleet.trips_per_step</code></td><td>1</td><td>Always 1</td></tr>
+<tr class="group"><td colspan="5">Learning settings</td></tr>
+<tr data-where=training><td><b>Epochs</b> <span class="tag par">Parameter</span></td><td>Training</td><td><code>num_epochs</code></td><td>100</td><td>100, and up to 1,000 with his stopping rule</td></tr>
+<tr data-where=training><td><b>Network learning rate and layers</b> <span class="tag par">Parameter</span></td><td>Training</td><td><code>lr</code>, <code>hidden_dims</code> in <code>policy_cfg</code></td><td>0.0005; 512, 256, 256, 64</td><td>Same</td></tr>
+<tr data-where=training><td><b>Learning rate of the go charge/swap threshold</b> <span class="tag par">Parameter</span></td><td>Training</td><td><code>fleet.threshold_lr</code></td><td>0.01</td><td>None</td></tr></table></div>
+<p class="muted">Not committed yet: <code>--segment</code> and <code>fleet.reach_km</code>.</p>
+
+<h2 id="built">2. Built in: always on, no switch</h2>
+<p>Changing one of these means changing the code.</p>
+<div class="scroll"><table><tr><th>Feature</th><th>Acts in</th><th>Ours</th><th>Jusup</th></tr>
+<tr class="group"><td colspan="4">Demand</td></tr>
+<tr data-where=training><td><b>Average demand</b> <span class="tag nopar">No parameter</span></td><td>Training</td><td>Training uses the average riders per cell and step, not single trips</td><td>Same</td></tr>
+<tr data-where=testing><td><b>Real dates</b> <span class="tag nopar">No parameter</span></td><td>Testing</td><td>Testing replays the real trips of each date</td><td>His original code draws riders from the average; in our comparison he gets the same dates</td></tr>
+<tr class="group"><td colspan="4">Trips</td></tr>
+<tr data-where=training><td><b>Trip takes one step</b> <span class="tag nopar">No parameter</span></td><td>Training</td><td>Every trip ends within its step</td><td>Same</td></tr>
+<tr data-where=testing><td><b>Real trip time</b> <span class="tag nopar">No parameter</span></td><td>Testing</td><td>(pickup + ride distance) ÷ speed; a trip can take several steps (the trip length cap in section 1 can cut it)</td><td>Always one step</td></tr>
+<tr data-where=testing><td><b>Next step after free</b> <span class="tag nopar">No parameter</span></td><td>Testing</td><td>A vehicle takes at most one trip per step and is free again at the next step start after its trip ends</td><td>Free at the next step, however long the trip is</td></tr>
+<tr data-where=testing><td><b>Drop-off place</b> <span class="tag nopar">No parameter</span></td><td>Testing</td><td>The vehicle ends at its rider's real drop-off</td><td>A cell drawn from the average trips</td></tr>
+<tr class="group"><td colspan="4">Reposition</td></tr>
+<tr data-where=both><td><b>Who repositions</b> <span class="tag nopar">No parameter</span></td><td>Training + testing</td><td>Match first: only those without a rider then stay idle or reposition</td><td>The other way round: the policy first takes out the share that repositions, the rest are matched</td></tr>
+<tr data-where=both><td><b>How far, how long</b> <span class="tag nopar">No parameter</span></td><td>Training + testing</td><td>One move x, y up to the reach of its type (set in section 1); it is ready again at the next step start</td><td>One move x, y to anywhere on the map; ready at the next step start</td></tr>
+<tr class="group"><td colspan="4">Battery and charging</td></tr>
+<tr data-where=both><td><b>Go charge/swap before matching</b> <span class="tag nopar">No parameter</span></td><td>Training + testing</td><td>Vehicles sent to charge or swap do not enter the matching</td><td>None</td></tr>
+<tr data-where=both><td><b>Stranded vehicles</b> <span class="tag nopar">No parameter</span></td><td>Training + testing</td><td>A vehicle whose battery runs out stays out of service</td><td>None</td></tr>
+<tr class="group"><td colspan="4">Reward and policy</td></tr>
+<tr data-where=training><td><b>Reward</b> <span class="tag nopar">No parameter</span></td><td>Training</td><td>Riders served ÷ all riders of the window, plus the penalties switched on above</td><td>½ (share of vehicles matched − JS distance between free vehicles and riders + 1), plus his accessibility constraint</td></tr>
+<tr data-where=both><td><b>Policy input</b> <span class="tag nopar">No parameter</span></td><td>Training + testing</td><td>His inputs (position, vehicles, demand, step) plus vehicle type, battery level and distance to the nearest site</td><td>Position, vehicles, demand, step</td></tr>
+<tr data-where=both><td><b>Policy output</b> <span class="tag nopar">No parameter</span></td><td>Training + testing</td><td>Move x, y; stay and reposition scores; a learned go charge/swap threshold per type and step</td><td>Move x, y; share that repositions</td></tr>
+<tr data-where=training><td><b>Exploration</b> <span class="tag nopar">No parameter</span></td><td>Training</td><td>No noise; every cell starts with move 0</td><td>Noise that fades with the epochs; random start</td></tr>
+<tr data-where=training><td><b>Matching solver</b> <span class="tag nopar">No parameter</span></td><td>Training</td><td>Same matching problem, solved with HiGHS</td><td>Solved with networkx</td></tr></table></div>
+
+<h2 id="missing">3. Not implemented</h2>
+<div class="scroll"><table><tr><th>Feature</th><th>What it means</th><th>Where it comes from</th><th>Does Jusup have it?</th></tr>
+<tr class="group"><td colspan="4">Pooling</td></tr>
+<tr><td><b>Several riders in one vehicle</b> <span class="tag nopar">No parameter</span></td><td>Shuttles and cars would share trips; needs a time window, a grouping rule and a detour limit</td><td>Design doc 12.2</td><td>No</td></tr>
+<tr class="group"><td colspan="4">Decisions</td></tr>
+<tr><td><b>Greedy choice in testing</b> <span class="tag nopar">No parameter</span></td><td>Always take the most likely action. Today each vehicle's action is drawn at random from the policy's probabilities</td><td>Discussed 23 December</td><td>No, he also draws at random</td></tr>
+<tr><td><b>Charging decided after matching</b> <span class="tag nopar">No parameter</span></td><td>Today go charge/swap is decided first, so those vehicles cannot be matched in that step</td><td>Discussed 22 December</td><td>No</td></tr>
+<tr><td><b>Penalty for missed riders</b> <span class="tag nopar">No parameter</span></td><td>Already covered: the reward is riders served ÷ all riders, so every missed rider lowers it</td><td>Discussed 22 December</td><td>No</td></tr>
+<tr class="group"><td colspan="4">Fairness and access</td></tr>
+<tr><td><b>Fairness between areas</b> <span class="tag nopar">No parameter</span></td><td>SR for each of the 11 groups (10 deciles + no decile), then a limit or cost in training</td><td>Our next research step</td><td>No</td></tr>
+<tr><td><b>Accessibility constraint in our model</b> <span class="tag nopar">No parameter</span></td><td>Keeps vehicles spread over the city. <code>max_entropy_ratio</code> is in our config, but our fleet training never reads it, so setting it changes nothing</td><td>Found while writing this page</td><td><b>Yes</b>, off in our comparison (SR only)</td></tr>
+<tr class="group"><td colspan="4">Trips, riders and roads</td></tr>
+<tr><td><b>Trips of several steps in training</b> <span class="tag nopar">No parameter</span></td><td>Training would hold vehicles as long as testing does</td><td>Gap between training and testing</td><td>No</td></tr>
+<tr><td><b>Riders who wait for the next step</b> <span class="tag nopar">No parameter</span></td><td>Today a rider not served within the step is lost</td><td>Not planned yet</td><td>No</td></tr>
+<tr><td><b>Traffic and real roads</b> <span class="tag nopar">No parameter</span></td><td>Today speeds are constant and distances are straight lines</td><td>Not planned yet</td><td>No</td></tr>
+<tr class="group"><td colspan="4">Charging</td></tr>
+<tr><td><b>Queues at charging sites</b> <span class="tag nopar">No parameter</span></td><td>Today every site is always open and has room for everyone</td><td>Design doc 4e</td><td>No</td></tr>
+<tr><td><b>Different start battery per type</b> <span class="tag nopar">No parameter</span></td><td>For example 30–100% for e-scooters. Today every type starts at 20–100%</td><td>Discussed 21 December</td><td>No</td></tr>
+<tr><td><b>Cost of charging and swapping</b> <span class="tag nopar">No parameter</span></td><td>Electricity or swap cost in the reward</td><td>Design doc 12.4</td><td>No</td></tr>
+<tr class="group"><td colspan="4">Fleet size</td></tr>
+<tr><td><b>One policy for many fleet sizes</b> <span class="tag nopar">No parameter</span></td><td>Today we train one policy per k</td><td>Design doc 12.3 and 12.6</td><td>No</td></tr></table></div>
+
+<h2 id="tried">4. Tried this week, not in the current code</h2>
+<p>SR of the morning test: first and last mile, 750 vehicles, 5 test dates, 100 epochs. "Against" is the same model without the feature. Differences under about 0.5 points are within the noise.</p>
+<div class="scroll"><table><tr><th>Feature</th><th>What it does</th><th>Result</th><th>Commit</th></tr>
+<tr class="group"><td colspan="4">Reposition</td></tr>
+<tr><td><b>8 neighbouring cells</b> <span class="tag nopar">No parameter</span></td><td>Choose one of the 8 cells around instead of a move x, y</td><td>No repositions before match first (42.9%); 44.6% with it. Replaced by the move x, y</td><td><code>3b7f78f</code> </td></tr>
+<tr><td><b>All cells within 2 km</b> <span class="tag nopar">No parameter</span></td><td>Choose one of 36 cells</td><td>No repositions, 42.7% on one date</td><td><code>d4ecb70</code> </td></tr>
+<tr><td><b>Value per cell</b> <span class="tag nopar">No parameter</span></td><td>Reposition only to a cell with a higher value than here</td><td>44.7% against 44.6% without it: no gain</td><td><code>a4c9328</code> </td></tr>
+<tr><td><b>Target distribution</b> <span class="tag nopar">No parameter</span></td><td>The policy says where idle vehicles should be; the surplus moves there</td><td>43.3% against 44.6%: worse</td><td><code>07f4fe7</code> </td></tr>
+<tr><td><b>Penalty on the stay and reposition scores</b> <span class="tag nopar">No parameter</span></td><td>Keeps the two scores close, so the policy keeps learning</td><td>45.1% against 46.5%: worse</td><td><code>c6c440e</code> </td></tr>
+<tr><td><b>Exploration noise on the reposition share</b> <span class="tag nopar">No parameter</span></td><td>Jusup's fading noise in training</td><td>42.4% against 44.6%: almost no repositions</td><td><code>fa10467</code> </td></tr>
+<tr class="group"><td colspan="4">Reward</td></tr>
+<tr><td><b>JS term</b> <span class="tag nopar">No parameter</span></td><td>Jusup's distance between where free vehicles and riders are</td><td>44.6% against 44.6%: no gain</td><td><code>d293ac9</code> </td></tr>
+<tr class="group"><td colspan="4">Policy input</td></tr>
+<tr><td><b>Riders and vehicles in 8 directions</b> <span class="tag nopar">No parameter</span></td><td>Shows the policy what is around each cell</td><td>44.7% against 44.6%: no gain in SR, but fewer repositions</td><td><code>01fec09</code> </td></tr>
+<tr class="group"><td colspan="4">Battery</td></tr>
+<tr><td><b>Safety band, trip check and move check</b> <span class="tag nopar">No parameter</span></td><td>Block trips and moves that could empty the battery</td><td>Removed: the stranded penalty does this job</td><td><code>769ecf9</code> removes it</td></tr>
+<tr><td><b>Full-battery rule</b> <span class="tag nopar">No parameter</span></td><td>A vehicle with a full battery may not go charge/swap</td><td>Helped, but the policy itself did not learn; taken back with the large change it was part of</td><td><code>d94d434</code> </td></tr></table></div>
+
+<h2 id="jusup">5. Every difference between ours and Jusup's model</h2>
+<p>The last column says whether a switch can make ours work like his.</p>
+<div class="scroll"><table><tr><th>Part</th><th>Ours</th><th>Jusup</th><th>Can we switch ours to his way?</th></tr>
+<tr><td><b>Vehicle types</b></td><td>Three</td><td>One</td><td><span class="tag mid">Partly</span> by leaving one type in <code>fleet.types</code> (not tested)</td></tr>
+<tr><td><b>Battery, charging, stranding</b></td><td>Yes</td><td>None</td><td><span class="tag on">Yes</span> <code>--battery off</code></td></tr>
+<tr><td><b>Reposition distance</b></td><td>Limited by speed</td><td>Anywhere on the map</td><td><span class="tag on">Yes</span> <code>fleet.reach_km</code> set to the map size</td></tr>
+<tr><td><b>Trip time in testing</b></td><td>Real time, can take several steps</td><td>Always one step</td><td><span class="tag on">Yes</span> <code>fleet.max_trip_steps: 1</code></td></tr>
+<tr><td><b>Idle floor</b></td><td>5%</td><td>None</td><td><span class="tag on">Yes</span> <code>fleet.idle_floor: 0</code></td></tr>
+<tr><td><b>Order of actions</b></td><td>Match first, then idle or reposition</td><td>Reposition first, then match the rest</td><td><span class="tag off">No</span> </td></tr>
+<tr><td><b>Reward</b></td><td>Riders served ÷ all riders</td><td>Matched vehicles and JS distance</td><td><span class="tag off">No</span> </td></tr>
+<tr><td><b>Accessibility constraint</b></td><td>Not in our model</td><td>Yes, can be switched off</td><td><span class="tag off">No</span> switch his off to compare</td></tr>
+<tr><td><b>Policy inputs and outputs</b></td><td>Type, battery and site distance added; stay score and go charge/swap threshold added</td><td>Position, vehicles, demand, step → move and share</td><td><span class="tag off">No</span> </td></tr>
+<tr><td><b>Drop-off place in testing</b></td><td>The rider's real drop-off</td><td>Drawn from the average trips</td><td><span class="tag off">No</span> </td></tr>
+<tr><td><b>Exploration and start of the network</b></td><td>No noise, move starts at 0</td><td>Fading noise, random start</td><td><span class="tag off">No</span> </td></tr>
+<tr><td><b>Matching solver in training</b></td><td>HiGHS</td><td>networkx</td><td><span class="tag off">No</span> same problem, so little effect expected</td></tr></table></div>
+<div class="note"><b>With every switch set to his way, three large differences are left:</b> the order of actions, the reward, and the policy's inputs and outputs. These are the core of our algorithm.</div>
+<p><b>The same in both when we compare them:</b> riders and dates, 1,160 vehicles, 06:00–10:00, the 25 × 25 grid, the matching radius, riders wait up to 5 minutes, one rider per trip, the hidden layers of the network and its learning rate, and no accessibility constraint.</p>
+</main>
+<script>
+  const buttons = [...document.querySelectorAll('.bar button')];
+  buttons.forEach(b => b.onclick = () => {
+    buttons.forEach(x => x.setAttribute('aria-pressed', x === b));
+    const show = b.dataset.show;
+    document.querySelectorAll('tr[data-where]').forEach(r => r.hidden = show !== 'all' && r.dataset.where !== 'both' && r.dataset.where !== show);
+    document.querySelectorAll('tr.group').forEach(g => {
+      let r = g.nextElementSibling, any = false;
+      while (r && !r.classList.contains('group')) { any = any || !r.hidden; r = r.nextElementSibling; }
+      g.hidden = !any;
+    });
+  });
+</script>
+</body></html>
