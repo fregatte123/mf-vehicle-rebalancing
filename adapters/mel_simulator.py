@@ -214,9 +214,11 @@ class MelFleetModel:
         if cfg.get('reach_km'):   # Xun Li let Claude modify (2026-12-24): test switch, every type moves up to reach_km
             self.reach = np.full(len(self.v0), cfg['reach_km'] / self.side_km)
         # Xun Li let Claude modify (2026-12-26): training only: (1 - lambda_F) SR + lambda_F fairness + the barriers.
-        # Fairness: the sorted sum of Siddique et al. (ICML 2020) on the SR of the 11 areas (IRSD deciles, no decile).
+        # Fairness: Group DRO (Sagawa et al., ICLR 2020) on the SR of the 11 areas (IRSD deciles, no decile).
         self.lam_F = cfg.get('objective', {}).get('lambda_F', 0.0)
         if self.lam_F:
+            self.area_weights = torch.ones(11) / 11                      # equal at the start, kept between epochs
+            self.weight_step = cfg['objective'].get('weight_step', 1.0)  # eta: how fast the weights change
             area = np.nan_to_num(R.z['irsd_decile'], nan=11).astype(int) - 1
             origin = np.column_stack((R.z['origin_x'] - R.x0, R.z['origin_y'] - R.y0)) / R.side
             self.area_riders = np.zeros((R.T, n, 11))                    # mean riders per step, cell and area
@@ -702,11 +704,14 @@ class MelFleetModel:
         if step == T - 1:
             empty_share = 1 - self.km_driven['ride'] / (sum(self.km_driven.values()) + 1e-9)
             lifted = lifted - self.lam_E * empty_share
-            if self.lam_F:   # Xun Li let Claude modify (2026-12-26): weights 1, 1/2, 1/4, ... from the lowest SR
+            if self.lam_F:   # Xun Li let Claude modify (2026-12-26): Group DRO, a low SR gives an area more weight
                 asked = self.area_riders[self.first_step:self.first_step + T].sum((0, 1)) / self.L.sum()
                 self.area_sr = self.served_per_area[0] / torch.as_tensor(asked, dtype=torch.float32, device=dev)
-                weights = 0.5 ** torch.arange(11, device=dev)
-                fairness = (weights * self.area_sr.sort().values).sum() / weights.sum()
+                weights = self.area_weights.to(dev) * torch.exp(self.weight_step * (1 - self.area_sr.detach()))
+                self.area_weights = weights / weights.sum()
+                fairness = (self.area_weights * self.area_sr).sum()
+                # The reward shows the lowest SR (to keep the best epoch); the gradient is the weighted sum's.
+                fairness = fairness + (self.area_sr.min() - fairness).detach()
                 lifted = lifted + self.lam_F * fairness
         self.last = {name: float(v) for name, v in dict(served=served, coverage=coverage, phi=phi, beta_s=beta_s,
                                                        barriers=barriers, reward=lifted,
