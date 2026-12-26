@@ -213,6 +213,14 @@ class MelFleetModel:
         self.reach = self.v0 * self.step_h / self.side_km                # r_k: maximum move in one step, share of the side
         if cfg.get('reach_km'):   # Xun Li let Claude modify (2026-12-24): test switch, every type moves up to reach_km
             self.reach = np.full(len(self.v0), cfg['reach_km'] / self.side_km)
+        # Xun Li let Claude modify (2026-12-26): training only: (1 - lambda_F) SR + lambda_F fairness + the barriers.
+        # Fairness: the sorted sum of Siddique et al. (ICML 2020) on the SR of the 11 areas (IRSD deciles, no decile).
+        self.lam_F = cfg.get('objective', {}).get('lambda_F', 0.0)
+        if self.lam_F:
+            area = np.nan_to_num(R.z['irsd_decile'], nan=11).astype(int) - 1
+            origin = np.column_stack((R.z['origin_x'] - R.x0, R.z['origin_y'] - R.y0)) / R.side
+            self.area_riders = np.zeros((R.T, n, 11))                    # mean riders per step, cell and area
+            np.add.at(self.area_riders, (R.z['step'], self.cell_of(origin), area), R.z['lam'].mean(0))
         self.tracked = [k for k in range(len(self.names)) if self.battery and self.range[k] > 0]
         # Xun Li let Claude modify (2026-12-18): band edges per type (battery_edges_km, else equal bands).
         self.band_edges_km = {}
@@ -503,6 +511,7 @@ class MelFleetModel:
             self.window_riders = float(env.demand_matrix.sum()) * self.demand_scale
             # Xun Li let Claude modify (2026-12-21): the window's km by kind, for E.
             self.km_driven = dict(ride=0.0, pickup=0.0, reposition=0.0, charge=0.0)
+            self.served_per_area = 0.0   # Xun Li let Claude modify (2026-12-26): for fairness
             # Xun Li let Claude modify (2026-12-21): stranded mass per type (battery ran out), for phi.
             self.stranded = {k: torch.zeros_like(env.mu) for k in self.tracked}
         # Xun Li let Claude modify (2026-12-18): x demand_scale, requests / this fleet's L (--fleet_ratio).
@@ -573,6 +582,10 @@ class MelFleetModel:
         # Xun Li let Claude modify (2026-12-26): a trip starts in the rider's cell (was: the vehicle's cell).
         pickup_shares = torch.as_tensor(env.mf_matching.pickup_shares(), dtype=torch.float32, device=dev)
         od = pickup_shares @ od
+        if self.lam_F:   # Xun Li let Claude modify (2026-12-26): riders served per area, by their pickup cell
+            riders = torch.as_tensor(self.area_riders[self.first_step + step], dtype=torch.float32, device=dev)
+            area_shares = riders / torch.clamp(riders.sum(1, keepdim=True), min=1e-12)
+            self.served_per_area = self.served_per_area + (matched * supply) @ pickup_shares @ area_shares
         mean_trip_km_t = (od * self.cell_km).sum(1)      # Xun Li let Claude modify (2026-12-21): the trip check removed
         # moves
         new = [torch.zeros(1, n, device=dev) for _ in self.layers]
@@ -682,13 +695,19 @@ class MelFleetModel:
         if self.tracked:
             barriers = barriers + self.lam_B * self.barrier(1 - phi / self.eps, flat=False)
         # Xun Li let Claude modify (2026-12-21): SR + barriers; was 1/2 (1/2 (served + 1) + barriers).
-        lifted = served + barriers
+        lifted = (1 - self.lam_F) * served + barriers   # Xun Li let Claude modify (2026-12-26): x (1 - lambda_F)
         # Xun Li let Claude modify (2026-12-21): km with a rider and to a pickup (one cell); E at the last step.
         self.km_driven['ride'] = self.km_driven['ride'] + (matched * supply * mean_trip_km_t).sum()
         self.km_driven['pickup'] = self.km_driven['pickup'] + (matched * supply).sum() * self.pickup_km
         if step == T - 1:
             empty_share = 1 - self.km_driven['ride'] / (sum(self.km_driven.values()) + 1e-9)
             lifted = lifted - self.lam_E * empty_share
+            if self.lam_F:   # Xun Li let Claude modify (2026-12-26): weights 1, 1/2, 1/4, ... from the lowest SR
+                asked = self.area_riders[self.first_step:self.first_step + T].sum((0, 1)) / self.L.sum()
+                self.area_sr = self.served_per_area[0] / torch.as_tensor(asked, dtype=torch.float32, device=dev)
+                weights = 0.5 ** torch.arange(11, device=dev)
+                fairness = (weights * self.area_sr.sort().values).sum() / weights.sum()
+                lifted = lifted + self.lam_F * fairness
         self.last = {name: float(v) for name, v in dict(served=served, coverage=coverage, phi=phi, beta_s=beta_s,
                                                        barriers=barriers, reward=lifted,
                                                        available=available.sum(),
