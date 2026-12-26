@@ -240,6 +240,16 @@ class MelFleetModel:
         self.to_nearest_site, self.nearest_site_km_t, self.nearest_site_xy, self.nearest_site_km = {}, {}, {}, {}
         self.one_step_to_site, self.one_step_km, self.charge_share_of_step = {}, {}, {}
         to_cell = lambda xy: np.clip((xy[:, 0] * G).astype(int), 0, G - 1) * G + np.clip((xy[:, 1] * G).astype(int), 0, G - 1)
+        # Xun Li let Claude modify (2026-12-26): first mile only, for the training: the cells with a station and the
+        # station's position (two stations in a cell: the one with more riders).
+        self.station_cell = []
+        if not lm.any():
+            ends = np.round(np.c_[(station_x - R.x0) / R.side, (station_y - R.y0) / R.side], 6)
+            stations, which = np.unique(ends, axis=0, return_inverse=True)
+            riders = np.bincount(which.ravel(), R.z['lam'].mean(0))
+            stations = stations[np.argsort(-riders)]                     # most riders first
+            self.station_cell, first = np.unique(to_cell(stations), return_index=True)
+            self.station_xy = torch.tensor(stations[first], dtype=torch.float32)
         for k in range(len(self.names)):
             sites = rail
             if t[k].get('charge_sites'):
@@ -480,6 +490,10 @@ class MelFleetModel:
                                         for key, (bands, weights) in self.charge_band_weights.items()}
             self.kernel = torch.ones(1, 1, 3, 3, device=dev)
             self.points = env.perturb_cell_centers(env.cell_centers)
+            # Xun Li let Claude modify (2026-12-26): first-mile trips end at the station, so the vehicles of a station's
+            # cell stand there, as in the evaluation (was: at a random point of the cell, as in the other cells).
+            if len(self.station_cell):
+                self.points[self.station_cell] = self.station_xy.to(dev)
             # Xun Li let Claude modify (2026-12-23): the destination tables on the device removed (the move is x, y).
             # Xun Li let Claude modify (2026-12-18, 2026-12-19): per band, by init_battery (default: top band).
             self.mu = [env.mu.clone() if b is None else env.mu * float(self.init_band_share[k][b])
