@@ -509,7 +509,6 @@ class MelFleetModel:
         actions = actions.index_put((has_vehicles.nonzero().squeeze(1),), live_actions)
         index = {lb: i for i, lb in enumerate(self.layers)}
         parts, available = [], torch.zeros(1, n, device=dev)
-        mean_trip_km_t = (od * self.cell_km).sum(1)      # Xun Li let Claude modify (2026-12-21): the trip check removed
         for i, (k, b) in enumerate(self.layers):
             group = self.group_index[(k, b)]             # Xun Li let Claude modify (2026-12-19): the band's group
             a = actions[group * n:(group + 1) * n]
@@ -545,6 +544,10 @@ class MelFleetModel:
         # Xun Li let Claude modify (2026-12-23): idle floor: at least idle_floor of each cell's available vehicles is
         # left idle, so the stay / move share and the move x, y get a gradient also where all would be matched.
         matched = torch.clamp(matched, max=1 - self.idle_floor)
+        # Xun Li let Claude modify (2026-12-26): a trip starts in the rider's cell (was: the vehicle's cell).
+        pickup_shares = torch.as_tensor(env.mf_matching.pickup_shares(), dtype=torch.float32, device=dev)
+        od = pickup_shares @ od
+        mean_trip_km_t = (od * self.cell_km).sum(1)      # Xun Li let Claude modify (2026-12-21): the trip check removed
         # moves
         new = [torch.zeros(1, n, device=dev) for _ in self.layers]
         rep_next, mat_next, idle_next = (torch.zeros(1, n, device=dev) for _ in range(3))
@@ -1008,6 +1011,7 @@ class MelOptimalTransport(OptimalTransport):
                     d = np.sqrt((self.centers_x[i] - self.centers_x[k]) ** 2 + (self.centers_y[j] - self.centers_y[l]) ** 2)
                     cost.append(d - self.cruising_cost)
         self.rows, self.cost, m = np.array(rows), np.array(cost), len(rows)
+        self.cols = np.array(cols)   # Xun Li let Claude modify (2026-12-26): for pickup_shares
         self.A = coo_matrix((np.ones(2 * m), (np.r_[self.rows, n + np.array(cols)], np.r_[np.arange(m), np.arange(m)])),
                             shape=(2 * n, m)).tocsr()             # rows 0..n-1: supply cells, n..2n-1: demand cells
 
@@ -1018,12 +1022,21 @@ class MelOptimalTransport(OptimalTransport):
                       method='highs')
         if res.status != 0:
             raise RuntimeError(f'HiGHS matching failed: {res.message}')
+        self.flow = res.x            # Xun Li let Claude modify (2026-12-26): for pickup_shares
         out = np.bincount(self.rows, res.x / self.scale, minlength=self.num_cells)
         with np.errstate(invalid='ignore', divide='ignore'):
             matched = np.clip(np.where(mu > 0, out / np.where(mu > 0, mu, 1.0), 0.0), 0.0, 1.0)
         if self.weight_matrix is not None:
             matched = matched * self.weight_matrix
         return matched
+
+    # Xun Li let Claude modify (2026-12-26): new method, the cells where the matched vehicles pick up their riders.
+    def pickup_shares(self):
+        """Share of cell i's matched vehicles whose rider is in cell k, from the last matching; a cell without matched
+        vehicles keeps its own row (identity)."""
+        plan = coo_matrix((self.flow, (self.rows, self.cols)), shape=(self.num_cells, self.num_cells)).toarray()
+        per_cell = plan.sum(1, keepdims=True)
+        return np.divide(plan, per_cell, out=np.eye(self.num_cells), where=per_cell > 1e-9)
 
 
 # Xun Li let Claude modify (2026-12-22): new class, so the logits can skip the tanh.
