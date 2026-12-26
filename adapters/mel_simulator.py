@@ -284,6 +284,14 @@ class MelFleetModel:
         # Xun Li let Claude modify (2026-12-16): for the fleet evaluation: loaded speed, each cell's nearest station
         # point, the matching rounds (busy time is counted in rounds) and the log.
         self.v1 = np.array([x.get('speed_loaded', x['speed_empty']) for x in t], float)   # km/h with riders
+        # Xun Li let Claude modify (2026-12-26): training, late trips: a trip of m minutes, asked at any moment of its
+        # step, misses m / step_min step starts on average (1.3: 70% miss 1, 30% miss 2). late_share[k][s]: the share
+        # of type k's trips from cell to cell that misses s. max_trip_steps: 1 = every trip ends within its step.
+        missed = [(self.pickup_km / v0 + self.cell_km / v1) / self.step_h for v0, v1 in zip(self.v0, self.v1)]
+        if self.max_trip_steps:
+            missed = [torch.clamp(m, max=self.max_trip_steps - 1) for m in missed]
+        most = int(np.ceil(max(float(m.max()) for m in missed)))
+        self.late_share = [torch.stack([torch.clamp(1 - (m - s).abs(), min=0) for s in range(most + 1)]) for m in missed]
         # Xun Li let Claude modify (2026-12-18): the battery after a charge or swap.
         self.km_after_charge = np.where(self.full_charge_hours > 0, self.charge_to, 1.0) * self.range
         # Xun Li let Claude modify (2026-12-19): go-charge decided each step (plug-in types, charging: policy): drive
@@ -461,6 +469,10 @@ class MelFleetModel:
         if step == 0:                                    # a new episode: every type at mu_0, scooters full, no swaps
             # Xun Li let Claude modify (2026-12-16): the fixed tables follow the environment's device (cpu or mps).
             self.cell_km = self.cell_km.to(dev)
+            # Xun Li let Claude modify (2026-12-26): late trips, per type (starts missed, layers, cells)
+            self.late_share = [share.to(dev) for share in self.late_share]
+            self.on_trip = [torch.zeros(len(share), sum(t == k for t, _ in self.layers), n, device=dev)
+                            for k, share in enumerate(self.late_share)]
             # Xun Li let Claude modify (2026-12-19): the site tables and charge band weights too.
             for table in (self.to_nearest_site, self.nearest_site_km_t, self.one_step_to_site):
                 table.update({k: v.to(dev) for k, v in table.items()})
@@ -550,6 +562,7 @@ class MelFleetModel:
         mean_trip_km_t = (od * self.cell_km).sum(1)      # Xun Li let Claude modify (2026-12-21): the trip check removed
         # moves
         new = [torch.zeros(1, n, device=dev) for _ in self.layers]
+        riding = [torch.zeros(1, n, device=dev) for _ in self.layers]   # Xun Li let Claude modify (2026-12-26): matched
         rep_next, mat_next, idle_next = (torch.zeros(1, n, device=dev) for _ in range(3))
         mean_trip_km = mean_trip_km_t.cpu().numpy()      # from each cell
         for part, (k, b, (idle_shares, nxt), _, m_av, m_swap) in enumerate(parts):
@@ -573,14 +586,14 @@ class MelFleetModel:
                 # Xun Li let Claude modify (2026-12-23): the movement noise around the landing point (was: into the
                 # destination cells, then around their points).
                 r_ = self.spread(env, nxt, m_rep)
-                t_, s_ = m_mat @ od, self.spread(env, self.points, m_idle)
-                new[i] = new[i] + r_ + t_ + s_
+                riding[i], s_ = m_mat, self.spread(env, self.points, m_idle)   # Xun Li let Claude modify (2026-12-26)
+                new[i] = new[i] + r_ + s_
             else:
                 # Xun Li let Claude modify (2026-12-18): the battery drops by the km driven (also the trip below).
                 # Xun Li let Claude modify (2026-12-23): repositioned: by the km to the landing point, then the movement
                 # noise around it (as before the 8 destinations).
                 move_km = move_km_t.detach().cpu().numpy()
-                r_, t_ = 0, 0
+                r_ = 0
                 for band, wt in self.bands_after_drive(k, b, move_km, dev):
                     x = self.spread(env, nxt, wt * m_rep)
                     if band < 0:                         # Xun Li let Claude modify (2026-12-21): ran out, stranded
@@ -589,15 +602,24 @@ class MelFleetModel:
                     j = index[(k, band)]
                     new[j], r_ = new[j] + x, r_ + x
                 for band, wt in self.bands_after_drive(k, b, mean_trip_km, dev):   # matched: by the mean trip
-                    x = (wt * m_mat) @ od
                     if band < 0:                         # Xun Li let Claude modify (2026-12-21): ran out, stranded
-                        self.stranded[k] = self.stranded[k] + x
+                        self.stranded[k] = self.stranded[k] + (wt * m_mat) @ od
                         continue
                     j = index[(k, band)]
-                    new[j], t_ = new[j] + x, t_ + x
+                    riding[j] = riding[j] + wt * m_mat   # Xun Li let Claude modify (2026-12-26): moved below
                 s_ = self.spread(env, self.points, m_idle)  # Xun Li let Claude modify (2026-12-18): self.spread
                 new[i] = new[i] + s_
-            rep_next, mat_next, idle_next = rep_next + w * r_, mat_next + w * t_, idle_next + w * s_
+            rep_next, idle_next = rep_next + w * r_, idle_next + w * s_
+        # Xun Li let Claude modify (2026-12-26): the trips from the rider's cell; a vehicle whose trip runs past the step
+        # start stays on it, and is free at the station at the first step start after its trip.
+        for k, share in enumerate(self.late_share):
+            own = [i for i, (layer_type, _) in enumerate(self.layers) if layer_type == k]
+            at_riders = torch.cat([riding[i] for i in own]) @ pickup_shares
+            landed = at_riders @ (env.origin_destination_matrix[step] * share) + self.on_trip[k]
+            for row, i in enumerate(own):
+                new[i] = new[i] + landed[0, row:row + 1]            # free at the next step
+            self.on_trip[k] = torch.cat([landed[1:], torch.zeros_like(landed[:1])])   # one start less to miss
+            mat_next = mat_next + self.share[k] * landed[0].sum(0, keepdim=True)
         # Xun Li let Claude modify (2026-12-18): swaps and charges count down per band sent; back on back_band.
         for k in self.tracked:
             back_layer, old = index[(k, self.back_band[k])], self.swap[k]
@@ -630,6 +652,7 @@ class MelFleetModel:
         self.mu = new
         env.mu = sum(self.share[k] * m for (k, b), m in zip(self.layers, self.mu)) + \
             sum(self.share[k] * s for k in self.tracked for s in self.swap[k]) + \
+            sum(self.share[k] * trips.sum((0, 1)).reshape(1, -1) for k, trips in enumerate(self.on_trip)) + \
             sum(self.share[k] * s for k, s in self.stranded.items())   # Xun Li let Claude modify (2026-12-21)
         # reward: riders served / riders and the two barriers (Xun Li let Claude modify (2026-12-21): JS removed)
         served = (matched * supply).sum() / self.window_riders   # Xun Li let Claude modify (2026-12-21): part of SR
