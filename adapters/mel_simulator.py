@@ -755,7 +755,9 @@ class MelFleetModel:
 
         def act(states, mu, demand, exploration=None, step_=None):
             dev, n = states.device, env.num_cells
-            layer, cells, in_service = fleet.layer_of(), fleet.cell_of(states.cpu().numpy()), fleet.wait == 0
+            layer, cells = fleet.layer_of(), fleet.cell_of(states.cpu().numpy())
+            # Xun Li let Claude modify (2026-12-26): without the vehicles on a trip, as in the training (was: with them).
+            in_service = (fleet.wait == 0) & (fleet.busy == 0)
             onehot = torch.zeros(n_veh, len(fleet.names), device=dev)
             onehot[torch.arange(n_veh), torch.from_numpy(fleet.kind)] = 1.0
             # Xun Li let Claude modify (2026-12-18, 2026-12-19): its policy group's level; 1 with charging: rule.
