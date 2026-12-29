@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Xun Li let Claude modify (2026-12-26): new Section 12.8, the smaller-grid gap (cells with two stations, one point per cell). -->
 <!-- Xun Li let Claude modify (2026-12-19): Section 4e, policy groups and the policy run only on rows holding vehicles. -->
 <!-- Xun Li let Claude modify (2026-12-19): Section 4e updated to what was built (drive at most one step towards the site, charge for the rest of the step). -->
 <!-- Xun Li let Claude modify (2026-12-19): new Section 4e (planned charging design), pointers from 3a and 12.1. -->
@@ -1093,6 +1094,44 @@ Iglesias et al. 2018 (arXiv 1709.07032); Afèche, Benjaafar &amp; Zhao 2026 (arX
   <tr><td>Cost or limit on swaps</td><td><span class="part p2">2 Objective</span> / <span class="part p3">3 Env &amp; policy</span></td><td>the swap cost, the low-battery rule or the swap slots of 12.4; this corrects the symptom, so do it after the diagnosis</td></tr>
 </table>
 <p><b>To check:</b> with the fix, swaps per scooter per day fall as the fleet shrinks (or at least do not rise), the share of scooters in a swap stays near what the battery needs, and MFC serves at least as many riders as no rebalancing at every \(\zeta\).</p>
+
+<h3>12.8 A smaller grid: at most one station per cell (future work)</h3>
+<!-- Xun Li let Claude modify (2026-12-26): new subsection, what a finer grid would solve and what it costs; to discuss later. -->
+<p><b>The gap.</b> The training model knows only the share of the fleet in each cell, not where the vehicles stand inside it. A repositioning move needs a start point, so the training uses <b>one point per cell</b> (556 m × 556 m) for its whole share. In the first mile every trip ends at a station, so in a cell with a station the best point is the station. If a cell has <b>two</b> stations, one point cannot be right for both. In a cell without a station the point is random, so it can be a few hundred metres from the real vehicle. Smaller cells reduce both errors.</p>
+<p><b>Evidence</b> (first-mile training data, 60 stations in 58 cells, average day 06:00–10:00). Only two cells have two stations:</p>
+<table>
+  <tr><th>Cell</th><th>Riders dropped off per station</th><th>Distance between the stations</th></tr>
+  <tr><td>(0, 16)</td><td>128 and 69</td><td>159 m</td></tr>
+  <tr><td>(6, 15)</td><td>0 and 188</td><td>145 m</td></tr>
+</table>
+<p>With the busier station as the point, only the 69 riders of cell (0, 16) are misplaced, about 1% of the 6,520 riders. In the training model, the busier station and the middle of the two stations (weighted by riders) give the same global service rate (59.2%).</p>
+<p><b>How small the cells must be:</b></p>
+<table>
+  <tr><th>Grid</th><th>Cell size</th><th>Cells</th><th>Most stations in one cell</th><th>Size of a cell-to-cell table</th></tr>
+  <tr><td><b>25 × 25 (now)</b></td><td>556 m</td><td>625</td><td>2</td><td>1×</td></tr>
+  <tr><td>30 × 30</td><td>463 m</td><td>900</td><td>2</td><td>2×</td></tr>
+  <tr><td><b>42 × 42</b> (first that works)</td><td>331 m</td><td>1,764</td><td><b>1</b></td><td>8×</td></tr>
+  <tr><td>45 × 45</td><td>309 m</td><td>2,025</td><td>2</td><td>10×</td></tr>
+  <tr><td>50 × 50</td><td>278 m</td><td>2,500</td><td>1</td><td>16×</td></tr>
+</table>
+<p>A smaller cell is not always enough (42 × 42 works, 45 × 45 does not), because it depends on where the cell borders fall. One station per cell is guaranteed only when the cell's diagonal is shorter than 145 m, so for cells below about 100 m.</p>
+<p><b>Why it matters.</b> A wrong start point sends the repositioned share to the wrong cell, and the training then expects vehicles where the evaluation has none. With two stations in a cell this effect is very small today. It could grow with a denser station network, or in a study area with more stations close together.</p>
+<p><b>What a smaller grid costs:</b></p>
+<ul>
+  <li><b>Memory and time:</b> the cell-to-cell tables (distances, trips, sites) grow with the square of the number of cells, and the policy's input grows with the number of cells (2.8× at 42 × 42). The training time is not measured.</li>
+  <li><b>The matching distance shrinks too:</b> it is set in cells, 3 × 3 cells in the training and 1.5 cells (834 m) in the evaluation. At 42 × 42 the 834 m would fall to 497 m; <code>num_matching_cell_neighbors: 2</code> gives 828 m.</li>
+  <li><b>Fewer riders per cell:</b> 4.6 instead of 5.4 per step in the cells that have riders, so the average day fits each cell a little worse.</li>
+  <li><b>New runs:</b> a policy fits one grid, so every policy to compare must be trained again.</li>
+</ul>
+<p><b>Options:</b></p>
+<table>
+  <tr><th style="width:26%">Option</th><th style="width:12%">Code part</th><th>How</th></tr>
+  <tr><td>Keep 25 × 25, use the busier station (preferred for now)</td><td><span class="part p3">3 Env &amp; policy</span></td><td>one point per cell: the station with more riders. In the code since 2026-12-26</td></tr>
+  <tr><td>Keep 25 × 25, two points in a cell with two stations</td><td><span class="part p3">3 Env &amp; policy</span></td><td>split the cell's share by the riders of each station; exact, but much more code for 1% of the riders</td></tr>
+  <tr><td>A smaller grid, 42 × 42 or 50 × 50</td><td>data, <span class="part p1">1 Matching</span>, <span class="part p3">3 Env &amp; policy</span></td><td>set the grid in the data, set the matching distance back to about 834 m, and train again. The station is still needed as the start point: a random point in a 331 m cell is not the station either</td></tr>
+</table>
+<p class="muted">New symbols: none.</p>
+<p><b>To check:</b> train the same set-up on 25 × 25 and on 42 × 42 with the same matching distance, and compare the memory, the training time, the gap between the training model and the evaluation (global and per area), and the riders served in the evaluation.</p>
 
 </main>
 </body>
