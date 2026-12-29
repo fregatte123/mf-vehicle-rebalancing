@@ -219,6 +219,9 @@ class MelFleetModel:
         if self.lam_F:
             self.area_weights = torch.ones(11) / 11                      # equal at the start, kept between epochs
             self.weight_step = cfg['objective'].get('weight_step', 1.0)  # eta: how fast the weights change
+            # Xun Li let Claude modify (2026-12-26): penalty on every area with an SR below min_sr (0: off)
+            self.min_sr = cfg['objective'].get('min_sr', 0.0)                   # x
+            self.penalty_weight = cfg['objective'].get('penalty_weight', 10.0)  # beta
             area = np.nan_to_num(R.z['irsd_decile'], nan=11).astype(int) - 1
             origin = np.column_stack((R.z['origin_x'] - R.x0, R.z['origin_y'] - R.y0)) / R.side
             self.area_riders = np.zeros((R.T, n, 11))                    # mean riders per step, cell and area
@@ -713,6 +716,9 @@ class MelFleetModel:
                 # The reward shows the lowest SR (to keep the best epoch); the gradient is the weighted sum's.
                 fairness = fairness + (self.area_sr.min() - fairness).detach()
                 lifted = lifted + self.lam_F * fairness
+                # Xun Li let Claude modify (2026-12-26): squared, so an area far below min_sr is pushed more
+                gap = torch.clamp(self.min_sr - self.area_sr, min=0)
+                lifted = lifted - self.penalty_weight * gap.square().sum()
         self.last = {name: float(v) for name, v in dict(served=served, coverage=coverage, phi=phi, beta_s=beta_s,
                                                        barriers=barriers, reward=lifted,
                                                        available=available.sum(),
