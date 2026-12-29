@@ -65,6 +65,7 @@ from safe_mf.models.policy import MFPolicy
 # Xun Li let Claude modify (2026-12-21): normalize_distributions and js_divergence no longer imported (JS left the score).
 # Xun Li let Claude modify (2026-12-29): the matching and the dataset
 from adapters.mel_matching import MelMatchingProcess, MelOptimalTransport
+from adapters.mel_pooling import Rules  # Xun Li let Claude modify (2026-12-29): the settings of a type for pooling
 from adapters.mel_riders import open_dataset, read_meta
 
 # Xun Li let Claude modify (2026-12-21): the countdown of a stranded vehicle: never back in service in the window.
@@ -107,6 +108,9 @@ class MelRequestSimulator(sim.GlobalRequestSimulator):
         self.matched = np.column_stack((np.zeros(self.num_requests), request_round, -1 * np.ones(self.num_requests), x, y))
         # Xun Li let Claude modify (2026-12-16, 2026-12-29): each request's own destination, by id, for the matching.
         MelMatchingProcess.dest = riders.get('dest')
+        # Xun Li let Claude modify (2026-12-29): pooling: a rider waits in the list until 10 minutes after asking, not 5.
+        if MelMatchingProcess.types:
+            self.waiting_rounds = int(MelMatchingProcess.types[0].longest_wait) + 1
 
     @classmethod
     def save(cls, folder, k):
@@ -361,6 +365,16 @@ class MelFleetModel:
                             for k, b in self.layers}
         self.num_rounds, self.round_min = num_rounds, data.step_min / num_rounds
         self.log = []
+        # Xun Li let Claude modify (2026-12-29): pooling: enabled: true gives the matching of the test the settings of
+        # each type; the other keys of pooling: replace the 10, 10 and 5 minutes of Rules.
+        pooling = dict(cfg.get('pooling') or {})
+        self.pooling, self.stops = pooling.pop('enabled', False), []
+        if self.pooling:
+            if not average['first_mile'].all() or self.round_min != 1 or (self.v0 != self.v1).any():
+                raise SystemExit('fleet.pooling needs first-mile riders only, matching rounds of 1 minute and the same '
+                                 'speed with and without riders')
+            MelMatchingProcess.types = [Rules(x['seats'], x['speed_empty'] / 60, x.get('least_riders', 1), **pooling)
+                                        for x in t]
         MelFleetModel.current = self
 
     # Xun Li let Claude modify (2026-12-18): replaces split (equal bands only), the same result for equal bands.
@@ -759,6 +773,7 @@ class MelFleetModel:
         if step == 0:                                    # a new day: types in blocks, full batteries, nothing pending
             self.kind = np.repeat(np.arange(len(self.names)), self.L.astype(int))
             self.soc, self.wait, self.busy = self.range[self.kind].copy(), np.zeros(n_veh, int), np.zeros(n_veh, int)
+            self.number = np.arange(n_veh)       # Xun Li let Claude modify (2026-12-29): the vehicle's own number
             low, high = self.init_battery                # Xun Li let Claude modify (2026-12-19): drawn per vehicle
             self.soc *= np.random.uniform(low, high, n_veh)
             env.get_matched_states = lambda states, od: states   # matched vehicles stay at their rider's drop-off
@@ -918,9 +933,21 @@ class MelFleetModel:
             env.ra_states = torch.cat([env.ra_states, t])
             env.mu = env.mu + env.mf_deterministic_step(t)
         per = lambda idx, w=None: np.bincount(self.kind[idx], w, minlength=K)
+        # Xun Li let Claude modify (2026-12-29): pooling: every stop of every trip: the start, points where the vehicle
+        # turned, the pickups and the station. Detour = own ride minus the direct ride.
+        for v, stops in MelMatchingProcess.routes.items() if self.pooling else ():
+            station, j = stops[-1], self.avail[v]
+            for stop in stops:
+                rider, asked, detour = -1, np.nan, np.nan
+                if stop.rider:
+                    direct = np.hypot(station.x - stop.x, station.y - stop.y) / (self.v0[self.kind[j]] / 60)
+                    rider, asked, detour = stop.rider.id, stop.rider.asked, station.minute - stop.minute - direct
+                self.stops.append((len(self.log), self.number[j], self.kind[j], stop.x / self.side_km,
+                                   stop.y / self.side_km, stop.minute, rider, asked, detour, vs.riders_stranded[v] > 0))
         self.log.append(dict(in_service=per(np.flatnonzero(~((self.wait > 0) | self.go))), out=per(self.out_idx),
                              swaps=per(np.flatnonzero(self.go)), matched=per(self.avail[vs.trips > 0]),
                              trips=per(self.avail, vs.trips), km=per(np.arange(n), km),
+                             riders=per(self.avail, vs.riders),   # Xun Li let Claude modify (2026-12-29)
                              soc_min=np.array([self.soc[tracked].min() if tracked.any() else np.nan]),
                              # Xun Li let Claude modify (2026-12-18): each type's lowest battery, share of its range
                              charge_min=np.array([(self.soc[self.kind == k] / self.range[k]).min() if k in self.tracked
@@ -934,6 +961,7 @@ class MelFleetModel:
                              trip_min=per(self.avail, vs.trip_min), held_min=per(self.avail, vs.held_min)))
         order = np.r_[self.rep_idx, self.avail[m], self.avail[~m], self.out_idx]   # the order of the new ra_states
         self.kind, self.soc, self.wait, self.busy = self.kind[order], self.soc[order], wait[order], busy[order]
+        self.number = self.number[order]                 # Xun Li let Claude modify (2026-12-29)
 
     def save(self, folder, k):
         """fleet<k>.npz next to requests<k>.npy: per run, step and type the vehicles in service, out of service (in a
@@ -950,16 +978,34 @@ class MelFleetModel:
                   # Xun Li let Claude modify (2026-12-18): every type with a battery
                   f' {a["swaps"][..., i].sum() / runs / L:4.2f} swaps or charges per vehicle per day; at most {a["out"][..., i].max() / L:.1%} out at once')
         # Xun Li let Claude modify (2026-12-21): SR, E, km per rider served, stranded, all runs.
-        riders, served = sum(map(len, MelRequestSimulator.records)), a['trips'].sum()
+        # Xun Li let Claude modify (2026-12-29): riders served, not trips: with pooling a trip has several riders.
+        # (53) served_u = 1 if rider u got a vehicle (41), (51) and is not stranded,  SR = sum of served_u / riders in U
+        riders, served = sum(map(len, MelRequestSimulator.records)), a['riders'].sum()
         km_all = a['km'].sum() + a['km_charge'].sum()
         empty = 1 - a['km_ride'].sum() / max(km_all, 1e-9)
         print(f'  riders served {served / max(riders, 1):.1%} (SR); km without a rider {empty:.1%} (E); '
               f'{km_all / max(served, 1):.2f} km per rider served; per run {a["stranded"][:, -1].sum() / runs:.1f} '
               f'vehicles and {a["riders_stranded"].sum() / runs:.1f} riders stranded')
         # Xun Li let Claude modify (2026-12-24): the real time of the trips and the time held after them, per run.
+        # Xun Li let Claude modify (2026-12-29): held minutes per trip, not per rider.
         trip_h, held_h = a['trip_min'].sum() / runs / 60, a['held_min'].sum() / runs / 60
         print(f'  per run: trips {trip_h:,.0f} vehicle-h real, {held_h:,.0f} vehicle-h held after trips '
-              f'({60 * held_h / max(served / runs, 1):.1f} min per trip)')
+              f'({60 * held_h / max(a["trips"].sum() / runs, 1):.1f} min per trip)')
+        # Xun Li let Claude modify (2026-12-29): pooling: all stops in stops<k>.npz, and the numbers of each type.
+        if self.pooling:
+            names = ('step', 'vehicle', 'type', 'x', 'y', 'minute', 'request', 'asked', 'detour', 'stranded')
+            stops = dict(zip(names, np.array(self.stops, float).reshape(-1, len(names)).T))
+            for name in ('step', 'vehicle', 'type', 'request', 'stranded'):
+                stops[name] = stops[name].astype(int)
+            stops['run'], stops['step'] = np.divmod(stops['step'], T)
+            np.savez_compressed(folder / f'stops{k}.npz', types=np.array(self.names), **stops)
+            print(f'saved {folder / f"stops{k}.npz"}')
+            pickup = (stops['request'] >= 0) & (stops['stranded'] == 0)
+            for i, name in enumerate(self.names):
+                on, trips = pickup & (stops['type'] == i), a['trips'][..., i].sum()
+                print(f'  {name:8s} {trips / runs:6.0f} trips per run with {on.sum() / max(trips, 1):.2f} riders; a '
+                      f'rider waits {(stops["minute"] - stops["asked"])[on].mean():.1f} min for the pickup and rides '
+                      f'{stops["detour"][on].mean():.1f} min longer than the direct way')
 
 
 class MelVehicleSimulator(sim.GlobalVehicleSimulator):
@@ -981,6 +1027,7 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
         self.riders_stranded, self.km_ride = np.zeros(num_available, int), np.zeros(num_available)
         # Xun Li let Claude modify (2026-12-24): real trip minutes and minutes held after trips, per vehicle.
         self.trip_min, self.held_min = np.zeros(num_available), np.zeros(num_available)
+        self.riders = np.zeros(num_available, int)       # Xun Li let Claude modify (2026-12-29): riders served
         MelVehicleSimulator.current = self
 
     def km_left(self):
@@ -994,12 +1041,17 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
     def update_available_vehicles(self, matched_ids, round):
         super().update_available_vehicles(matched_ids, round)
         f = MelFleetModel.current
-        for j, pick_km, trip_km, x, y in MelMatchingProcess.trips:
+        # Xun Li let Claude modify (2026-12-29): one trip per vehicle and step (31). With pooling the trips come after
+        # the last minute, when nobody can join any more; start: the minute when the vehicle got its trip.
+        self.free_at[matched_ids] = f.num_rounds
+        # (52) y_v = s,  E_v = start_v + 60 * km_v / v_k,  free_v = step + ceil(E_v / 20),
+        #      battery_v becomes battery_v - km_v if km_v <= battery_v, else the vehicle and all its riders are stranded
+        for j, pick_km, trip_km, x, y, start, riders in MelMatchingProcess.trips:
             k = self.kind[j]
             minutes = 60 * (pick_km / f.v0[k] + trip_km / f.v1[k])
             # Xun Li let Claude modify (2026-12-24): next step after free (Pilot & Siddig 2025): one trip per step,
             # free at the first step start after the trip really ends (was: free at the round the trip ends).
-            trip_end = round + max(1, np.ceil(minutes / f.round_min))
+            trip_end = start + max(1, np.ceil(minutes / f.round_min))   # Xun Li let Claude modify (2026-12-29): start
             self.free_at[j] = np.ceil(trip_end / f.num_rounds) * f.num_rounds
             if f.max_trip_steps:   # Xun Li let Claude modify (2026-12-24): test, free by that many step starts
                 self.free_at[j] = min(self.free_at[j], (round // f.num_rounds + f.max_trip_steps) * f.num_rounds)
@@ -1007,10 +1059,11 @@ class MelVehicleSimulator(sim.GlobalVehicleSimulator):
             # Xun Li let Claude modify (2026-12-21): the battery runs out on this pickup or ride: its rider is
             # stranded and the vehicle takes no more trips (after_step strands it).
             if self.tracked[j] and pick_km + trip_km > self.km_left()[j]:
-                self.riders_stranded[j] += 1
+                self.riders_stranded[j] += riders        # Xun Li let Claude modify (2026-12-29): was 1
                 self.free_at[j] = STRANDED_WAIT
             else:
                 self.trips[j] += 1
+                self.riders[j] += riders                 # Xun Li let Claude modify (2026-12-29)
                 self.km_ride[j] += trip_km               # Xun Li let Claude modify (2026-12-21): km with a rider, for E
                 # Xun Li let Claude modify (2026-12-24): real trip minutes and the minutes held after the trip
                 self.trip_min[j] += minutes
@@ -1252,6 +1305,8 @@ def main():
                 if fleet.first_step and env.mu_init_type == 'demand':
                     env.mu_init = env.demand_matrix[0].reshape(1, -1).clone()
             envmod.VehicleRepositioningSimultaneous.__init__ = windowed
+        if fleet.pooling and not evaluating:   # Xun Li let Claude modify (2026-12-29)
+            raise SystemExit('fleet.pooling: only the test can use pooling, the training cannot yet')
         gd.MFPolicy = MelFleetPolicy
         # Xun Li let Claude modify (2026-12-21): fleet.threshold_lr, the go-charge thresholds' own learning rate.
         if cfg['fleet'].get('threshold_lr') and not evaluating:
