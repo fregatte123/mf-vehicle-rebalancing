@@ -2,7 +2,8 @@
 
 # Pooling: design
 
-**Status (2026-12-29): all points and formula lines are agreed. No code is written.** The code starts only when Xun Li says so.
+**Status (2026-12-29): all points and formula lines are agreed.** The code is written part by part,
+each part only when Xun Li says so. Written: the dataset (parts 1a and 1b of `docs/pooling_code_plan.md`).
 
 Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-scooters).
 
@@ -27,7 +28,7 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 | A. Demand in the test | 1, 4-8, 48 | all |
 | B. Building a group | 10-13, 15-17, 49, 50, 52 | all |
 | C. Giving vehicles to groups | 18-23, 25 | all |
-| D. Policy and training | 31, 33, 36, 37, 53, 55, 56 | all |
+| D. Policy and training | 31, 33, 36, 37, 53, 55-58 | all |
 | E. Switch, checks and runs | 39, 43-47 | all |
 | Formula lines (Section 2.0) | 1-53 | all |
 
@@ -47,14 +48,16 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 
 ### A. Demand in the test
 
-#### 1. Number of riders: a Poisson draw, as today · ✅ AGREED
+#### 1. Number of riders: a Poisson draw, made once with the new data · ✅ AGREED
 
-- **Rule:** `riders of a record on a date = Poisson(weight x 10%)`. Drawn once per test date, before the first step, for all records.
+- **Rule:** `riders of a record on a date = Poisson(weight x 10%)`, drawn once for each record and date **when the new data is made** (point 57).
   - `weight` = real count of the station on this date in this time band / number of AToM trips to this station in this band.
-  - The seed is fixed (0). The code does not change (`MelRequestSimulator.init_requests`).
+  - The seed is fixed: 0 for the test data and 1 for the training data. With the same seed, the test riders would be almost copies of the training
+    riders. (Xun Li: "yes to both", 2026-12-29.)
 - **Example:** Poisson(56.5 x 10%) = Poisson(5.65), for example 6 riders.
-- **Not:** no rounding of 5.65, and no new draw in every step.
-- **Basis:** Xun Li: "it looks right ... we don't modify it". Engelhardt et al. 2020 also use Poisson.
+- **Not:** no rounding of 5.65. The simulator does not draw again, it takes every rider of the date exactly once. Poisson(1) would remove 37% of the
+  riders and copy others.
+- **Basis:** Xun Li: "it looks right ... we don't modify it" (the draw), and Xun Li: "yes to all, start the new dataset" (2026-12-29) (its place). Engelhardt et al. 2020 also use Poisson.
 
 #### 4. Start minute: random in the record's 30-minute period · ✅ AGREED
 
@@ -98,20 +101,21 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 - **Rule:** destination = the record's station. Decile = the record's decile. It is the same area, so nothing has to be calculated again.
 - **Basis:** Claude, Xun Li agreed.
 
-#### 7. Minute and point are drawn before the first step, with an own random generator · ✅ AGREED
+#### 7. Minute and point are drawn when the new data is made, with an own random generator · ✅ AGREED
 
-- **Rule:** the order for a test date, all before the first step: (1) Poisson draw of point 1, (2) a minute for each rider, (3) a start point
-  for each rider, (4) sort the riders into the 20-minute steps by the new minute.
-  - The generator has a fixed seed and is separate from the one of point 1.
-- **Why separate:** with the same generator, the Poisson numbers of the later dates would change, against point 1.
+- **Rule:** the order in the script: (1) Poisson draw of point 1, (2) a minute for each rider, (3) a start point for each rider, (4) sort the riders
+  by date and by the new minute into the 20-minute steps.
+  - The generator of (2) and (3) has a fixed seed and is separate from the one of point 1.
+- **So:** all runs and the training groups use exactly the same riders.
 - **Why before the first step:** a rider of the 08:44 record can get 08:33, a step earlier than the record.
-- **Basis:** Xun Li: "first do poisson and then do the spreading", "I agree with 7".
+- **Basis:** Xun Li: "first do poisson and then do the spreading", "I agree with 7", and Xun Li: "yes to all, start the new dataset" (2026-12-29).
 
-#### 8. Spreading has its own switch · ✅ AGREED
+#### 8. The switch for the spreading is the data folder · ✅ AGREED
 
-- **Rule:** `spread_riders: false` means all riders keep the record's minute and point, as today. It does not depend on the pooling switch.
-- **Why:** with both switches off, the test must give today's results (point 39). And we can see the effect of spreading and of pooling alone.
-- **Basis:** Xun Li: "yes I agree 8, we need a switch".
+- **Rule:** the configuration names the data folder (`model.input_data_path`). Old folder: riders as today. New folder: spread riders. There is no extra
+  setting. It does not depend on the pooling switch.
+- **Why:** with the old folder and pooling off, the test must give today's results (point 39). And we can see the effect of pooling alone.
+- **Basis:** Xun Li: "yes I agree 8, we need a switch", and Xun Li: "yes to all, start the new dataset" (2026-12-29).
 
 ### B. Building a group
 
@@ -370,6 +374,37 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 - **Switch:** with spreading off (point 8), as today.
 - **Basis:** Xun Li: "yes, count at the random minute and street point" (2026-12-29). Found by Claude in the final check.
 
+#### 57. The new data has the same pattern as the old data: one row = one rider, weight 1 · ✅ AGREED
+
+- **Rule:** a new script makes the new data once, in a new folder with the same file names as today. In `days.npz` every row is one rider on one date,
+  with the weight 1, an own minute and an own street point. All other columns are as today. New is only the column with the date.
+
+| | Old data | New data |
+|---|---|---|
+| One row | a record, for all dates | one rider on one date |
+| Weight | for example 56.5 on this date | 1 |
+| Riders | Poisson(56.5 x 10%), for example 6 riders with the same place and minute | 6 rows, each with an own place and minute |
+| Rows, 06:00-10:00, 101 dates | 1,794 | about 658,500 (training), 669,100 (test) |
+
+- **The 10% and the Poisson draw are already in the new rows.** The simulator must not use them again.
+- **Demand per cell** (points 37, 56): the formula of today, counted with the new rows.
+- **OD table:** no new one. The folder has a copy of the old file, because the program always opens it. With pooling on it is not used. So a training
+  with the new data must have pooling on. The code stops with a message if not.
+- **All stations:** the new `days.npz` also has the list of all 60 stations. 2 of them have riders only after 10:00, so they are not in the rows of
+  06:00-10:00. Without the list, the e-scooters could not swap batteries there. (Xun Li: "yes to both", 2026-12-29.)
+- **Old data:** the script `mel_dataset.py` and its files are not changed.
+- **Basis:** Xun Li: "we can make the new spreading data's weight =1, so they have same pattern", "we don't need to create a new OD table", "the old
+  logic should not be changed" (2026-12-29). Xun Li: "yes to all, start the new dataset" (2026-12-29).
+
+#### 58. One place in the code owns the dataset · ✅ AGREED
+
+- **Rule:** one class reads the dataset and publishes methods, mainly `riders_of_date` and `average_riders`. All other code calls only these methods.
+  A new dataset is a new class with the same methods. First the old code is moved without a change of its logic, and every result must be exactly
+  the same as today. Then the new dataset is added.
+- **Not:** no other code reads the columns of `days.npz`.
+- **Basis:** Xun Li: "the original code should extract all the dataset structure to one place and just publish a method, so when we change the
+  dataset, we can just create a new implement", and "yes, write this design into the plan" (2026-12-29).
+
 #### 39. One switch turns pooling on and off · ✅ AGREED
 
 - **Rule:** `pooling: enabled: false` means one rider per trip and today's matching. With pooling and spreading (point 8) both off, the global SR
@@ -380,17 +415,18 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 
 #### 43. Three runs show the effect of pooling · ✅ AGREED
 
-| Run | Training | Test | Shows |
-|---|---|---|---|
-| 1 | pooling off | pooling off | the new baseline |
-| 2 | the policy of run 1 | pooling on | the effect of the rule alone |
-| 3 | pooling on | pooling on | the effect of the rule and the learned policy |
+| Run | Training | Test |
+|---|---|---|
+| 1 | no new training: the policy that we have (old data, no pooling, 100 epochs, `morning_fm_station_k100`) | new riders, pooling off |
+| 2 | the same policy | new riders, pooling on |
+| 3 | new training: new riders, pooling on, 100 epochs | new riders, pooling on |
 
-- **Rule:** 100 epochs per training. All three runs have `spread_riders: true`. The old results had it off, so they are not compared with these runs.
-- **Fairness (added 2026-12-29, it was missing):** all three use only the service rate as the goal (`lambda_F: 0`, no penalty). The penalty limit
-  of 60% was chosen for a global SR of about 59%. With pooling the SR is probably much higher, so the limit must be chosen again later.
-- **Trainings:** two, for run 1 and run 3. Run 2 needs only a test.
-- **Basis:** Xun Li: "yes" (2026-12-29). Also "just train 100 epoch", before pooling.
+- **Shows:** run 1 to 2 only the effect of pooling (same policy, same riders). Run 2 to 3 the new training, with pooling and the new riders together.
+- **Attention:** the policy of runs 1 and 2 learned with the old demand numbers. In the test it sees the new ones (point 56).
+- **Fairness:** all three use only the service rate as the goal (`lambda_F: 0`, no penalty). The penalty limit of 60% was chosen for a global SR of
+  about 59%. With pooling the SR is probably much higher, so the limit must be chosen again later.
+- **Trainings:** one, for run 3.
+- **Basis:** Xun Li: "just train 100 epoch", and Xun Li: "yes to all, start the new dataset" (2026-12-29).
 
 #### 44. After that, we compare three fleets · ✅ AGREED
 
@@ -625,7 +661,6 @@ fleet:
     shuttle: {seats: 15, min_group: 4}
     car:     {seats: 4}
     scooter: {seats: 1}
-  spread_riders: true      # point 8
   pooling:
     enabled: true          # point 39; false: one rider per trip, as today
     open_min: 10           # point 11
@@ -636,7 +671,8 @@ fleet:
 
 | Place in `adapters/mel_simulator.py` | Change |
 |---|---|
-| `adapters/mel_dataset.py` | new data file: the allowed street points of each record, with their chances (point 5) |
+| `adapters/mel_riders.py` (new) | the one place that reads the dataset: a class for the old and one for the new data (point 58) |
+| `adapters/mel_dataset_spread.py` (new) | the new data, one row per rider (point 57). `mel_dataset.py` is not changed |
 | `MelRequestSimulator` | an own minute and point for each rider; `save` also writes them, and all pickups of each trip (point 46) |
 | `MelFleetModel.__init__` | demand, start places and riders per area from the spread riders (points 37, 56); the table of the groups (point 33) |
 | `MelMatchingProcess.matching` | groups, insertion and the choice of Section 2.2 |

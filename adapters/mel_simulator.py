@@ -68,7 +68,7 @@ from safe_mf.models.matching_models import OptimalTransport  # Xun Li let Claude
 from safe_mf.models.policy import MFPolicy
 # Xun Li let Claude modify (2026-12-21): normalize_distributions and js_divergence no longer imported (JS left the score).
 from safe_mf.utils.utils import cells_to_index, get_neighboring_cells  # Xun Li let Claude modify (2026-12-18)
-from adapters.mel_riders import RecordRiders, read_meta  # Xun Li let Claude modify (2026-12-29): the dataset
+from adapters.mel_riders import open_dataset, read_meta  # Xun Li let Claude modify (2026-12-29): the dataset
 
 # Xun Li let Claude modify (2026-12-21): the countdown of a stranded vehicle: never back in service in the window.
 STRANDED_WAIT = 10 ** 9
@@ -83,7 +83,7 @@ class MelRequestSimulator(sim.GlobalRequestSimulator):
         Returns the most requests a step can get."""
         # Xun Li let Claude modify (2026-12-29): the dataset is read in mel_riders.py only
         cls.rng = np.random.default_rng(seed)
-        cls.data = RecordRiders(folder, cls.rng)
+        cls.data = open_dataset(folder, cls.rng)
         cls.T, cls.first_step = cls.data.T, 0               # the window's steps; the window's first step
         known = list(cls.data.dates)
         cls.order = np.array([known.index(d) for d in dates]) if dates else cls.rng.permutation(len(known))
@@ -234,7 +234,7 @@ class MelFleetModel:
         station_xy = average['origin'][lm]
         if not lm.any():   # Xun Li let Claude modify (2026-12-25): first mile only, the stations are the trip ends
             station_xy = average['dest']
-        rail = np.unique(np.round(station_xy, 6), axis=0)
+        rail = np.unique(np.round(np.vstack((station_xy, data.more_stations)), 6), axis=0)
         c = (np.arange(G) + 0.5) / G
         centres = np.array([(a, b) for a in c for b in c])               # cell index = x_idx * G + y_idx
         self.cell_km = torch.tensor(cdist(centres, centres) * self.side_km, dtype=torch.float32)
@@ -1303,6 +1303,10 @@ def main():
         return
 
     marl.REQUEST_ROWS = MelRequestSimulator.load(folder, args.dates, args.seed, keep=evaluating)
+    # Xun Li let Claude modify (2026-12-29): the training and the paper's own test move riders by the OD table
+    if not MelRequestSimulator.data.od_table_fits and not (evaluating and cfg.get('fleet')):
+        raise SystemExit(f'{folder}: the OD table does not fit the spread riders. Only a test with a fleet can use '
+                         'them; the training needs pooling')
     sim.GlobalRequestSimulator = MelRequestSimulator
     # Xun Li let Claude modify (2026-12-16): a config with a fleet: section trains or evaluates the three-population fleet.
     if cfg.get('fleet'):
