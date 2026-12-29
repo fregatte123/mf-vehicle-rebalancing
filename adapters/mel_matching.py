@@ -1,6 +1,6 @@
 # Xun Li let Claude modify (2026-12-29): new file, the matching (moved from mel_simulator.py, the logic is not changed).
 # Xun Li let Claude modify (2026-12-29): the formulas are written next to the code that calculates them.
-# Xun Li let Claude modify (2026-12-29): the matching with groups in the test (pooling).
+# Xun Li let Claude modify (2026-12-29): the matching with groups in the test and in the training (pooling).
 """The matching of vehicles and riders for the fleet. It knows nothing about the simulator.
 
 Test: MelMatchingProcess, once per minute: single vehicles and riders -> the trips of this minute.
@@ -8,16 +8,17 @@ Training: MelOptimalTransport, once per 20-minute step: shares of vehicles and r
 
 Both match one rider per vehicle. All places are x, y as shares of the square's side.
 
-Pooling (only the test, if the simulator gives the types): a vehicle gets a group of riders, made by mel_pooling.py, and
-riders join vehicles that are already driving. The numbers in brackets, such as (39), are the formula lines of
-docs/pooling_design.md, section 2.0; mel_pooling.py explains the symbols. Places are in km there.
+Pooling (if the simulator gives the types): a vehicle gets a group of riders, made by mel_pooling.py. In the test riders
+also join vehicles that are already driving; the training uses the average groups. The numbers in brackets, such as
+(39), are the formula lines of docs/pooling_design.md, section 2.0; mel_pooling.py explains the symbols. Places are in km
+there.
 """
 from itertools import combinations
 
 import numpy as np
 import torch
 from scipy.optimize import Bounds, LinearConstraint, linprog, milp
-from scipy.sparse import coo_matrix
+from scipy.sparse import coo_matrix, vstack
 
 import safe_mf.models.matching_simulators as sim
 from safe_mf.models.matching_models import OptimalTransport
@@ -198,6 +199,7 @@ class MelOptimalTransport(OptimalTransport):
     matching differently from networkx."""
 
     scale = 1.0
+    types = None   # Xun Li let Claude modify (2026-12-29): the pooling Rules of each vehicle type; None: pooling is off
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -254,3 +256,62 @@ class MelOptimalTransport(OptimalTransport):
         # left idle, so the stay / move share and the move x, y get a gradient also where all would be matched.
         matched = torch.clamp(matched, max=1 - idle_floor)
         return matched, torch.as_tensor(self.pickup_shares(), dtype=torch.float32, device=supply.device)
+
+    # Xun Li let Claude modify (2026-12-29): the two methods below are new: the training matching with groups.
+    def trip_limits(self, trips):
+        """The parts of (23)-(26) that stay the same in every epoch, for one step of mel_pooling.group_table (trips).
+        One unknown x^k_ijs per possible trip (type k, first pickup in cell j, station s) and cell i in N(j)."""
+        n, stations, count = self.num_cells, trips['demand'].shape[1], len(trips['type'])
+        pair, trip = np.array([(p, row) for row, j in enumerate(trips['cell'])
+                               for p in np.flatnonzero(self.cols == j)], int).reshape(-1, 2).T
+        kind, start = trips['type'][trip], self.rows[pair]                               # k and i of each unknown
+        unknown, ones = np.arange(len(pair)), np.ones(len(pair))
+        # (21) n^k_js = sum over r of a^k_jrs
+        per_trip = np.asarray(trips['riders'].sum(1)).ravel()
+        # (23) with the opposite sign, because linprog minimizes: d_ij - 2 * n^k_js.  self.cost = d_ij - 2
+        goal = self.cost[pair] + self.cruising_cost - self.cruising_cost * per_trip[trip]
+        x_of_trip = coo_matrix((ones, (trip, unknown)), shape=(count, len(pair))).tocsr()     # sum over i of x^k_ijs
+        # left side of (24), one row per type and cell
+        vehicles = coo_matrix((ones, (kind * n + start, unknown)), shape=(len(self.types) * n, len(pair)))
+        # left side of (25), one row per start cell r and station s where a trip has riders
+        a = trips['riders'].tocoo()
+        riders = coo_matrix((a.data, (a.col * stations + trips['station'][a.row], a.row)), shape=(n * stations, count))
+        riders = riders.tocsr() @ x_of_trip
+        used = np.flatnonzero(riders.getnnz(1))
+        # left side of (26), one row per trip of a type with a smallest group (shuttle)
+        whole = np.flatnonzero(np.array([rules.least_riders > 1 for rules in self.types])[trips['type']])
+        return dict(kind=kind, start=start, trip=trip, goal=goal,
+                    left=vstack([vehicles, riders[used], x_of_trip[whole]]).tocsr(),
+                    right=np.r_[trips['demand'].ravel()[used], trips['groups'][whole]])       # delta_rs, z_js
+
+    def match_trips(self, free, trips, idle_floor):
+        """One training step with pooling: one matching for all vehicle types together. free: F^k_i of (18), (types,
+        cells); trips: one step of mel_pooling.group_table with a^k_jrs (20), n^k_js (21), z_js (22) and delta_rs (19).
+
+        (23) choose x to maximize  sum over k, i, j in N(i), s of (2 * n^k_js - d_ij) * x^k_ijs
+        (24) sum over j in N(i), s of x^k_ijs <= F^k_i                     for every type k and cell i
+        (25) sum over k, i, j in N(i) of a^k_jrs * x^k_ijs <= delta_rs     for every start cell r and station s
+        (26) sum over i of x^shuttle_ijs <= z_js                           for every cell j and station s
+        (27) x^k_ijs >= 0
+        (28) matched^k_i = min(1 - idle_floor, sum over j, s of x^k_ijs / F^k_i)     0 without free vehicles
+        (29) q^k_ijs = x^k_ijs / (sum over all j2, s2 of x^k_(i,j2,s2))
+        x^k_ijs = vehicles of type k from cell i that make the trip from cell j to station s, / vehicles of the fleet.
+
+        Returns matched (types, cells) and q (cells, possible trips); each trip belongs to one type."""
+        if 'limits' not in trips:
+            trips['limits'] = self.trip_limits(trips)
+        lp, F = trips['limits'], np.clip(np.asarray(free.detach().cpu(), float), 0, None)
+        # solved in vehicles: res.x = scale * x^k_ijs, so the right sides are multiplied by scale
+        res = linprog(lp['goal'], A_ub=lp['left'], b_ub=np.r_[F.ravel(), lp['right']] * self.scale, bounds=(0, None),
+                      method='highs')
+        if res.status != 0:
+            raise RuntimeError(f'the training matching with groups failed: {res.message}')
+        x, kind, start = np.clip(res.x, 0, None), lp['kind'], lp['start']
+        per_cell = np.zeros_like(F)                                                # sum over j, s of x^k_ijs
+        np.add.at(per_cell, (kind, start), x)
+        any_trip = per_cell > 1e-9
+        matched = np.divide(per_cell, F * self.scale, out=np.zeros_like(F), where=any_trip)              # (28)
+        q = np.zeros((self.num_cells, len(trips['type'])))
+        q[start, lp['trip']] = np.where(any_trip, 1 / np.where(any_trip, per_cell, 1), 0)[kind, start] * x   # (29)
+        as_tensor = lambda values: torch.as_tensor(values, dtype=torch.float32, device=free.device)
+        return as_tensor(np.minimum(matched, 1 - idle_floor)), as_tensor(q)

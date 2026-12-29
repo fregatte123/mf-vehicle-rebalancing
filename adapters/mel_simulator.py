@@ -65,7 +65,7 @@ from safe_mf.models.policy import MFPolicy
 # Xun Li let Claude modify (2026-12-21): normalize_distributions and js_divergence no longer imported (JS left the score).
 # Xun Li let Claude modify (2026-12-29): the matching and the dataset
 from adapters.mel_matching import MelMatchingProcess, MelOptimalTransport
-from adapters.mel_pooling import Rules  # Xun Li let Claude modify (2026-12-29): the settings of a type for pooling
+from adapters.mel_pooling import Rules, group_table  # Xun Li let Claude modify (2026-12-29): pooling
 from adapters.mel_riders import open_dataset, read_meta
 
 # Xun Li let Claude modify (2026-12-21): the countdown of a stranded vehicle: never back in service in the window.
@@ -309,6 +309,7 @@ class MelFleetModel:
             missed = [torch.clamp(m, max=self.max_trip_steps - 1) for m in missed]
         most = int(np.ceil(max(float(m.max()) for m in missed)))
         self.late_share = [torch.stack([torch.clamp(1 - (m - s).abs(), min=0) for s in range(most + 1)]) for m in missed]
+        self.missed_starts = [len(share) for share in self.late_share]   # Xun Li let Claude modify (2026-12-29)
         # Xun Li let Claude modify (2026-12-18): the battery after a charge or swap.
         self.km_after_charge = np.where(self.full_charge_hours > 0, self.charge_to, 1.0) * self.range
         # Xun Li let Claude modify (2026-12-19): go-charge decided each step (plug-in types, charging: policy): drive
@@ -365,8 +366,8 @@ class MelFleetModel:
                             for k, b in self.layers}
         self.num_rounds, self.round_min = num_rounds, data.step_min / num_rounds
         self.log = []
-        # Xun Li let Claude modify (2026-12-29): pooling: enabled: true gives the matching of the test the settings of
-        # each type; the other keys of pooling: replace the 10, 10 and 5 minutes of Rules.
+        # Xun Li let Claude modify (2026-12-29): pooling: enabled: true gives the two matchings the settings of each
+        # type; the other keys of pooling: replace the 10, 10 and 5 minutes of Rules.
         pooling = dict(cfg.get('pooling') or {})
         self.pooling, self.stops = pooling.pop('enabled', False), []
         if self.pooling:
@@ -375,7 +376,29 @@ class MelFleetModel:
                                  'speed with and without riders')
             MelMatchingProcess.types = [Rules(x['seats'], x['speed_empty'] / 60, x.get('least_riders', 1), **pooling)
                                         for x in t]
+            MelOptimalTransport.types = MelMatchingProcess.types
         MelFleetModel.current = self
+
+    # Xun Li let Claude modify (2026-12-29): new method, the average groups for the training with pooling.
+    def make_trips(self):
+        """Makes the table of the possible trips (mel_pooling.group_table) from the riders of all training dates, once
+        before the first epoch, and adds per vehicle type what train_step needs."""
+        if self.trips != 1 or self.max_trip_steps:
+            raise SystemExit('fleet.pooling: the training needs trips_per_step: 1 and no max_trip_steps')
+        stations, self.trip_table = group_table(MelRequestSimulator.data, MelMatchingProcess.types, self.cell_of,
+                                                self.L.sum())
+        number = lambda values: torch.tensor(values, dtype=torch.float32)
+        station_cell, types = self.cell_of(stations), range(len(self.names))
+        for trips in self.trip_table:
+            count = len(trips['type'])
+            end = np.zeros((count, self.G * self.G))                     # 1 for the cell of the trip's station s
+            end[np.arange(count), station_cell[trips['station']]] = 1
+            trips['of_type'] = [np.flatnonzero(trips['type'] == k) for k in types]
+            trips['end_cell'] = [number(end[own]) for own in trips['of_type']]
+            # late^k_js(theta) of (44) and the cell of station s together: (theta, trips of type k, cells)
+            trips['late_end'] = [number(trips['late'][own].T[:, :, None] * end[own]) for own in trips['of_type']]
+            trips['riders_from'] = number(trips['riders'].toarray())     # a^k_jrs (20)
+        self.missed_starts = [self.trip_table[0]['late'].shape[1]] * len(self.names)
 
     # Xun Li let Claude modify (2026-12-18): replaces split (equal bands only), the same result for equal bands.
     def bands_after_drive(self, k, b, drive_km, device):
@@ -498,8 +521,8 @@ class MelFleetModel:
             self.cell_km = self.cell_km.to(dev)
             # Xun Li let Claude modify (2026-12-26): late trips, per type (starts missed, layers, cells)
             self.late_share = [share.to(dev) for share in self.late_share]
-            self.on_trip = [torch.zeros(len(share), sum(t == k for t, _ in self.layers), n, device=dev)
-                            for k, share in enumerate(self.late_share)]
+            self.on_trip = [torch.zeros(starts, sum(t == k for t, _ in self.layers), n, device=dev)
+                            for k, starts in enumerate(self.missed_starts)]   # Xun Li let Claude modify (2026-12-29)
             # Xun Li let Claude modify (2026-12-19): the site tables and charge band weights too.
             for table in (self.to_nearest_site, self.nearest_site_km_t, self.one_step_to_site):
                 table.update({k: v.to(dev) for k, v in table.items()})
@@ -518,6 +541,8 @@ class MelFleetModel:
             self.swap = {k: [torch.zeros_like(env.mu) for _ in range(max(1, self.countdown[k].max()))] for k in self.tracked}
             # Xun Li let Claude modify (2026-12-21): the window's riders, for SR.
             self.window_riders = float(env.demand_matrix.sum()) * self.demand_scale
+            if self.pooling:   # Xun Li let Claude modify (2026-12-29): (30) sum over the steps, r, s of delta_rs
+                self.window_riders = sum(self.trip_table[self.first_step + t]['demand'].sum() for t in range(T))
             # Xun Li let Claude modify (2026-12-21): the window's km by kind, for E.
             self.km_driven = dict(ride=0.0, pickup=0.0, reposition=0.0, charge=0.0)
             self.served_per_area = 0.0   # Xun Li let Claude modify (2026-12-26): for fairness
@@ -583,23 +608,44 @@ class MelFleetModel:
             parts.append((k, b, (idle_shares, nxt), None, m_av, m_swap))   # filled in after the matching
         # matching: the paper's optimal transport, all types' available vehicles (trips per step each) to the demand
         supply = self.trips * available
-        # Xun Li let Claude modify (2026-12-29): the matching itself is in mel_matching.py
-        matched, pickup_shares = env.mf_matching.match_step(supply, demand, self.idle_floor)
-        # Xun Li let Claude modify (2026-12-26): a trip starts in the rider's cell (was: the vehicle's cell).
-        od = pickup_shares @ od
+        # Xun Li let Claude modify (2026-12-29): the matching itself is in mel_matching.py; matched_of: matched per type
+        if self.pooling:
+            trips = self.trip_table[self.first_step + step]
+            # (18) F^k_i = w^k * sum over b of (1 - pgo_(k,b,i)) * mu^k_(b,i)
+            free = torch.cat([sum(self.share[k] * m_av for part_type, _, _, _, m_av, _ in parts if part_type == k)
+                              for k in range(len(self.names))])
+            matched_types, q = env.mf_matching.match_trips(free, trips, self.idle_floor)   # (23)-(29)
+            matched_of, q_of = list(matched_types[:, None]), [q[:, own] for own in trips['of_type']]
+            # vehicles on each trip (k, j, s) = sum over i of F^k_i * matched^k_i * q^k_ijs, / vehicles of the fleet
+            on_trips = (q * (free * matched_types)[trips['type']].T).sum(0)
+            matched = (free * matched_types).sum(0, keepdim=True) / torch.clamp(available, min=1e-12)   # of all types
+        else:
+            matched, pickup_shares = env.mf_matching.match_step(supply, demand, self.idle_floor)
+            matched_of = [matched] * len(self.names)
+            # Xun Li let Claude modify (2026-12-26): a trip starts in the rider's cell (was: the vehicle's cell).
+            od = pickup_shares @ od
         if self.lam_F:   # Xun Li let Claude modify (2026-12-26): riders served per area, by their pickup cell
             riders = torch.as_tensor(self.area_riders[self.first_step + step], dtype=torch.float32, device=dev)
             area_shares = riders / torch.clamp(riders.sum(1, keepdim=True), min=1e-12)
-            self.served_per_area = self.served_per_area + (matched * supply) @ pickup_shares @ area_shares
+            # Xun Li let Claude modify (2026-12-29): pooling, area_shares = phi_re:
+            # (43) served_e = sum over r of phi_re * (sum over k, i, j, s of F^k_i * matched^k_i * q^k_ijs * a^k_jrs)
+            self.served_per_area = self.served_per_area + (on_trips[None] @ trips['riders_from'] if self.pooling else
+                                                           (matched * supply) @ pickup_shares) @ area_shares
         mean_trip_km_t = (od * self.cell_km).sum(1)      # Xun Li let Claude modify (2026-12-21): the trip check removed
         # moves
         new = [torch.zeros(1, n, device=dev) for _ in self.layers]
-        riding = [torch.zeros(1, n, device=dev) for _ in self.layers]   # Xun Li let Claude modify (2026-12-26): matched
+        # Xun Li let Claude modify (2026-12-26): matched. Xun Li let Claude modify (2026-12-29): per trip with pooling
+        riding = [torch.zeros(1, len(trips['of_type'][k]) if self.pooling else n, device=dev) for k, _ in self.layers]
         rep_next, mat_next, idle_next = (torch.zeros(1, n, device=dev) for _ in range(3))
         mean_trip_km = mean_trip_km_t.cpu().numpy()      # from each cell
         for part, (k, b, (idle_shares, nxt), _, m_av, m_swap) in enumerate(parts):
             i, w = index[(k, b)], self.share[k]
-            m_mat, m_idle = matched * m_av, (1 - matched) * m_av   # Xun Li let Claude modify (2026-12-21): no held
+            # Xun Li let Claude modify (2026-12-29): matched_of[k], was matched
+            m_mat, m_idle = matched_of[k] * m_av, (1 - matched_of[k]) * m_av
+            trip_km, trip_end = mean_trip_km, od
+            if self.pooling:   # Xun Li let Claude modify (2026-12-29)
+                # per trip: sum over i of F^k_(b,i) * matched^k_i * q^k_ijs of (48), here / w^k as mu; km^k_js (46)
+                m_mat, trip_km, trip_end = m_mat @ q_of[k], trips['km'][trips['of_type'][k]], trips['end_cell'][k]
             # Xun Li let Claude modify (2026-12-22): match first: the idle mass stays or goes to the 8 destinations.
             # Xun Li let Claude modify (2026-12-23): the idle mass stays or moves to its landing point nxt.
             m_rep = m_idle * idle_shares[:, 1].reshape(1, -1)     # the idle mass that moves
@@ -633,9 +679,10 @@ class MelFleetModel:
                         continue
                     j = index[(k, band)]
                     new[j], r_ = new[j] + x, r_ + x
-                for band, wt in self.bands_after_drive(k, b, mean_trip_km, dev):   # matched: by the mean trip
+                # Xun Li let Claude modify (2026-12-29): trip_km and trip_end; pooling: wt = drop^k_js(b, band) (47)
+                for band, wt in self.bands_after_drive(k, b, trip_km, dev):   # matched: by the mean trip
                     if band < 0:                         # Xun Li let Claude modify (2026-12-21): ran out, stranded
-                        self.stranded[k] = self.stranded[k] + (wt * m_mat) @ od
+                        self.stranded[k] = self.stranded[k] + (wt * m_mat) @ trip_end
                         continue
                     j = index[(k, band)]
                     riding[j] = riding[j] + wt * m_mat   # Xun Li let Claude modify (2026-12-26): moved below
@@ -646,10 +693,15 @@ class MelFleetModel:
         # start stays on it, and is free at the station at the first step start after its trip.
         for k, share in enumerate(self.late_share):
             own = [i for i, (layer_type, _) in enumerate(self.layers) if layer_type == k]
-            at_riders = torch.cat([riding[i] for i in own]) @ pickup_shares
-            landed = at_riders @ (env.origin_destination_matrix[step] * share) + self.on_trip[k]
+            at_riders = torch.cat([riding[i] for i in own])
+            if self.pooling:   # Xun Li let Claude modify (2026-12-29)
+                # (45), (48) land^k_(s,b2,step)(theta) = sum over the trips to s of (vehicles in band b2 after it) *
+                #            late^k_js(theta) + land^k_(s,b2,step-1)(theta + 1), here per cell and / w^k as mu
+                landed = at_riders @ trips['late_end'][k] + self.on_trip[k]
+            else:
+                landed = at_riders @ pickup_shares @ (env.origin_destination_matrix[step] * share) + self.on_trip[k]
             for row, i in enumerate(own):
-                new[i] = new[i] + landed[0, row:row + 1]            # free at the next step
+                new[i] = new[i] + landed[0, row:row + 1]            # free at the next step; pooling: (49)
             self.on_trip[k] = torch.cat([landed[1:], torch.zeros_like(landed[:1])])   # one start less to miss
             mat_next = mat_next + self.share[k] * landed[0].sum(0, keepdim=True)
         # Xun Li let Claude modify (2026-12-18): swaps and charges count down per band sent; back on back_band.
@@ -688,6 +740,10 @@ class MelFleetModel:
             sum(self.share[k] * s for k, s in self.stranded.items())   # Xun Li let Claude modify (2026-12-21)
         # reward: riders served / riders and the two barriers (Xun Li let Claude modify (2026-12-21): JS removed)
         served = (matched * supply).sum() / self.window_riders   # Xun Li let Claude modify (2026-12-21): part of SR
+        if self.pooling:   # Xun Li let Claude modify (2026-12-29)
+            # (30) served = sum over k, i of F^k_i * matched^k_i * (sum over j, s of q^k_ijs * n^k_js)
+            riders_on = on_trips * trips['riders_from'].sum(1)       # per trip; (21) n^k_js = sum over r of a^k_jrs
+            served = riders_on.sum() / self.window_riders
         nxt_demand = env.demand_matrix[min(step + 1, T - 1)] * self.demand_scale  # Xun Li let Claude modify (2026-12-18)
         # Xun Li let Claude modify (2026-12-21): next step's vehicles in service, all bands (the safety band removed).
         in_service = sum(self.share[k] * m for (k, b), m in zip(self.layers, self.mu))
@@ -702,8 +758,12 @@ class MelFleetModel:
         # Xun Li let Claude modify (2026-12-21): SR + barriers; was 1/2 (1/2 (served + 1) + barriers).
         lifted = (1 - self.lam_F) * served + barriers   # Xun Li let Claude modify (2026-12-26): x (1 - lambda_F)
         # Xun Li let Claude modify (2026-12-21): km with a rider and to a pickup (one cell); E at the last step.
-        self.km_driven['ride'] = self.km_driven['ride'] + (matched * supply * mean_trip_km_t).sum()
-        self.km_driven['pickup'] = self.km_driven['pickup'] + (matched * supply).sum() * self.pickup_km
+        # Xun Li let Claude modify (2026-12-29): pooling: km^k_js (46) without the drive to the first rider
+        first_km = MelMatchingProcess.types[0].first_km if self.pooling else self.pickup_km
+        ride_km = ((on_trips * torch.as_tensor(trips['km'] - first_km, dtype=torch.float32, device=dev)).sum()
+                   if self.pooling else (matched * supply * mean_trip_km_t).sum())
+        self.km_driven['ride'] = self.km_driven['ride'] + ride_km
+        self.km_driven['pickup'] = self.km_driven['pickup'] + (matched * supply).sum() * first_km
         if step == T - 1:
             empty_share = 1 - self.km_driven['ride'] / (sum(self.km_driven.values()) + 1e-9)
             lifted = lifted - self.lam_E * empty_share
@@ -726,13 +786,18 @@ class MelFleetModel:
                                                        # Xun Li let Claude modify (2026-12-19): sent to go-charge
                                                        charging=sum(self.share[k] * m_swap.sum() for k, b, _, _, _, m_swap in parts
                                                                     if k in self.charge_each_step)).items()}
+        if self.pooling:   # Xun Li let Claude modify (2026-12-29): trips and riders of the step, per type and date
+            for name, own in zip(self.names, trips['of_type']):
+                self.last[f'trips_{name}'] = float(on_trips[own].sum() * self.L.sum())
+                self.last[f'riders_{name}'] = float(riders_on[own].sum() * self.L.sum())
         if policy_optimization:
             return lifted
         mu_rep = sum(self.share[k] * m_rep for k, b, _, m_rep, _, _ in parts)
-        mu_mat = sum(self.share[k] * matched * m_av for k, b, _, _, m_av, _ in parts)
+        # Xun Li let Claude modify (2026-12-29): matched_of[k], was matched, also in mu_idle
+        mu_mat = sum(self.share[k] * matched_of[k] * m_av for k, b, _, _, m_av, _ in parts)
         # Xun Li let Claude modify (2026-12-21): no held mass (the trip check removed).
         # Xun Li let Claude modify (2026-12-22): the idle mass that stays (match first: idle minus repositioned).
-        mu_idle = sum(self.share[k] * ((1 - matched) * m_av - m_rep) for k, b, _, m_rep, m_av, _ in parts)
+        mu_idle = sum(self.share[k] * ((1 - matched_of[k]) * m_av - m_rep) for k, b, _, m_rep, m_av, _ in parts)
         return None, None, None, mu_rep, mu_mat, mu_idle, rep_next, mat_next, idle_next, matched, lifted
 
     # Xun Li let Claude modify (2026-12-16): the fleet evaluation, called by hooks A, B and C in the evaluation part of
@@ -1277,7 +1342,8 @@ def main():
 
     marl.REQUEST_ROWS = MelRequestSimulator.load(folder, args.dates, args.seed, keep=evaluating)
     # Xun Li let Claude modify (2026-12-29): the training and the paper's own test move riders by the OD table
-    if not MelRequestSimulator.data.od_table_fits and not (evaluating and cfg.get('fleet')):
+    pooling = ((cfg.get('fleet') or {}).get('pooling') or {}).get('enabled')   # it does not need the OD table
+    if not MelRequestSimulator.data.od_table_fits and not (evaluating and cfg.get('fleet')) and not pooling:
         raise SystemExit(f'{folder}: the OD table does not fit the spread riders. Only a test with a fleet can use '
                          'them; the training needs pooling')
     sim.GlobalRequestSimulator = MelRequestSimulator
@@ -1306,7 +1372,7 @@ def main():
                     env.mu_init = env.demand_matrix[0].reshape(1, -1).clone()
             envmod.VehicleRepositioningSimultaneous.__init__ = windowed
         if fleet.pooling and not evaluating:   # Xun Li let Claude modify (2026-12-29)
-            raise SystemExit('fleet.pooling: only the test can use pooling, the training cannot yet')
+            fleet.make_trips()
         gd.MFPolicy = MelFleetPolicy
         # Xun Li let Claude modify (2026-12-21): fleet.threshold_lr, the go-charge thresholds' own learning rate.
         if cfg['fleet'].get('threshold_lr') and not evaluating:
