@@ -44,7 +44,6 @@ command on top.
 # and the config.yaml kept in each results folder.
 import argparse
 import csv  # Xun Li let Claude modify (2026-12-19): to read a type's charging sites
-import json
 import re  # Xun Li let Claude modify (2026-12-18): for --checkpoint (the policy's fleet ratio in its run name)
 import runpy
 import sys
@@ -69,6 +68,7 @@ from safe_mf.models.matching_models import OptimalTransport  # Xun Li let Claude
 from safe_mf.models.policy import MFPolicy
 # Xun Li let Claude modify (2026-12-21): normalize_distributions and js_divergence no longer imported (JS left the score).
 from safe_mf.utils.utils import cells_to_index, get_neighboring_cells  # Xun Li let Claude modify (2026-12-18)
+from adapters.mel_riders import RecordRiders, read_meta  # Xun Li let Claude modify (2026-12-29): the dataset
 
 # Xun Li let Claude modify (2026-12-21): the countdown of a stranded vehicle: never back in service in the window.
 STRANDED_WAIT = 10 ** 9
@@ -79,48 +79,36 @@ class MelRequestSimulator(sim.GlobalRequestSimulator):
 
     @classmethod
     def load(cls, folder, dates=None, seed=0, keep=False):
-        """Read the days.npz of a config's input folder; keep=True keeps each request's record for save().
-        Returns the most requests a step can get (busiest expected step plus Poisson headroom)."""
-        folder = Path(folder)
-        z = np.load(folder.parent / 'days.npz')
-        cls.z = {k: z[k] for k in z.files}
-        meta = json.load(open(folder.parent / 'meta.json'))
-        sq = meta['square']
-        cls.x0, cls.y0, cls.side = sq['center_x'] - sq['side_m'] / 2, sq['center_y'] - sq['side_m'] / 2, sq['side_m']
-        cls.T, cls.step_min = meta['horizon_T'], meta['step_min']
-        cls.grid = sq['grid']   # Xun Li let Claude modify (2026-12-16): kept for the fleet training.
-        cls.fleet_L = meta['fleet_size_L']   # Xun Li let Claude modify (2026-12-18): the L the data's demand is divided by.
-        # Xun Li let Claude modify (2026-12-19): the data's start (minutes after midnight); the window's first step.
-        start_hour, start_minute = meta['window'].split('-')[0].split(':')
-        cls.data_start_min, cls.first_step = int(start_hour) * 60 + int(start_minute), 0
-        cls.by_step = [np.flatnonzero(cls.z['step'] == t) for t in range(cls.T)]
+        """Opens the dataset of a config's input folder; keep=True keeps each request's record for save().
+        Returns the most requests a step can get."""
+        # Xun Li let Claude modify (2026-12-29): the dataset is read in mel_riders.py only
         cls.rng = np.random.default_rng(seed)
-        known = list(cls.z['dates'])
+        cls.data = RecordRiders(folder, cls.rng)
+        cls.T, cls.first_step = cls.data.T, 0               # the window's steps; the window's first step
+        known = list(cls.data.dates)
         cls.order = np.array([known.index(d) for d in dates]) if dates else cls.rng.permutation(len(known))
         cls.keep, cls.calls, cls.days, cls.records = keep, 0, [], []
-        busiest = max(np.bincount(cls.z['step'], w, cls.T).max() for w in cls.z['lam'][np.unique(cls.order)])
-        return int(np.ceil(busiest + 6 * np.sqrt(busiest)))
+        return cls.data.most_riders(cls.order)
 
     def init_requests(self, rho):
         cls = MelRequestSimulator
         day, t = divmod(cls.calls, cls.T)
         cls.calls += 1
-        if t == 0:                                          # a new day: the next date and each record's request count
+        if t == 0:   # Xun Li let Claude modify (2026-12-29): a new day: the next date and its riders
             cls.days.append(int(cls.order[day % len(cls.order)]))
-            cls.counts = cls.rng.poisson(cls.z['lam'][cls.days[-1]])
+            cls.today = cls.data.riders_of_date(cls.days[-1])
         t = cls.first_step + t                          # Xun Li let Claude modify (2026-12-19): step in the data
-        rec = np.repeat(cls.by_step[t], cls.counts[cls.by_step[t]])
+        # Xun Li let Claude modify (2026-12-29): the riders of this step
+        riders = {name: column[cls.today['step'] == t] for name, column in cls.today.items()}
         if cls.keep:
-            cls.records.append(rec)
-        x = (cls.z['origin_x'][rec] - cls.x0) / cls.side
-        y = (cls.z['origin_y'][rec] - cls.y0) / cls.side
-        request_round = cls.z['minute'][rec] * self.num_rounds // cls.step_min
-        self.num_requests = len(rec)
+            cls.records.append(riders['row'])
+        x, y = riders['origin'].T
+        request_round = riders['minute'] * self.num_rounds // cls.data.step_min
+        self.num_requests = len(x)
         self.pending = np.ones(self.num_requests, dtype=bool)
         self.requests = np.column_stack((np.arange(self.num_requests), request_round, x, y))
         self.matched = np.column_stack((np.zeros(self.num_requests), request_round, -1 * np.ones(self.num_requests), x, y))
-        if 'dest_x' in cls.z:   # Xun Li let Claude modify (2026-12-16): each request's own destination, row = request id.
-            cls.dest = np.column_stack(((cls.z['dest_x'][rec] - cls.x0) / cls.side, (cls.z['dest_y'][rec] - cls.y0) / cls.side))
+        cls.dest = riders.get('dest')   # Xun Li let Claude modify (2026-12-16): each request's own destination, by id.
 
     @classmethod
     def save(cls, folder, k):
@@ -130,12 +118,13 @@ class MelRequestSimulator(sim.GlobalRequestSimulator):
         if len(cls.records) != runs * T:
             raise SystemExit(f'{len(cls.records)} request simulators for {runs} runs x {T} steps')
         record = np.full((runs, T, rows), -1)
+        origin = cls.data.average_riders()['origin']   # Xun Li let Claude modify (2026-12-29): through the dataset class
         for i, rec in enumerate(cls.records):
             r, t = divmod(i, T)
             record[r, t, :len(rec)] = rec
-            if not np.allclose(req[r, t, :len(rec), 3], (cls.z['origin_x'][rec] - cls.x0) / cls.side):
+            if not np.allclose(req[r, t, :len(rec), 3], origin[rec, 0]):
                 raise SystemExit(f'run {r} step {t}: the saved requests are not those of the records')
-        np.savez_compressed(folder / f'request_records{k}.npz', record=record, dates=cls.z['dates'][cls.days])
+        np.savez_compressed(folder / f'request_records{k}.npz', record=record, dates=cls.data.dates[cls.days])
         print(f'saved {folder / f"request_records{k}.npz"}: {sum(map(len, cls.records)):,} requests, {runs} runs')
 
 
@@ -169,6 +158,8 @@ class MelFleetModel:
 
     def __init__(self, cfg, num_vehicles, num_rounds=20):
         R = MelRequestSimulator
+        # Xun Li let Claude modify (2026-12-29): data: the dataset class; average: its table of mean riders
+        data, average = R.data, R.data.average_riders()
         self.names = list(cfg['types'])
         t = [cfg['types'][n] for n in self.names]
         self.L = np.array([x['vehicles'] for x in t], float)
@@ -177,7 +168,7 @@ class MelFleetModel:
         self.share = self.L / self.L.sum()                               # L_k / L
         # Xun Li let Claude modify (2026-12-18): the data's demand is requests / its L; x this gives requests / this
         # fleet's L (--fleet_ratio). 1 when the fleet is the data's, so nothing changes without the flag.
-        self.demand_scale = R.fleet_L / self.L.sum()
+        self.demand_scale = data.fleet_L / self.L.sum()
         self.v0 = np.array([x['speed_empty'] for x in t], float)         # km/h
         self.range = np.array([x.get('range_km', 0) for x in t], float)  # km; 0 = battery not tracked
         # Xun Li let Claude modify (2026-12-18): charging for every type with a battery. charge: {kwh, kw} plugs in
@@ -207,7 +198,7 @@ class MelFleetModel:
         self.kappa, self.eta, self.margin = cov.get('kappa', 1.0), cov.get('eta', 0.25), cov.get('margin', 0.05)
         self.lam_S, self.eps, self.lam_B = cov.get('weight', 1.0), res.get('epsilon', 0.05), res.get('weight', 1.0)
         self.lam_E = cfg.get('objective', {}).get('lambda_E', 0.5)   # Xun Li let Claude modify (2026-12-21): E's weight
-        G, self.side_km, self.step_h = R.grid, R.side / 1000, R.step_min / 60
+        G, self.side_km, self.step_h = data.grid, data.side / 1000, data.step_min / 60
         self.G, n = G, G * G
         self.pickup_km = self.side_km / G   # Xun Li let Claude modify (2026-12-18, 2026-12-21): training pickup, for E
         self.reach = self.v0 * self.step_h / self.side_km                # r_k: maximum move in one step, share of the side
@@ -222,10 +213,9 @@ class MelFleetModel:
             # Xun Li let Claude modify (2026-12-26): penalty on every area with an SR below min_sr (0: off)
             self.min_sr = cfg['objective'].get('min_sr', 0.0)                   # x
             self.penalty_weight = cfg['objective'].get('penalty_weight', 10.0)  # beta
-            area = np.nan_to_num(R.z['irsd_decile'], nan=11).astype(int) - 1
-            origin = np.column_stack((R.z['origin_x'] - R.x0, R.z['origin_y'] - R.y0)) / R.side
-            self.area_riders = np.zeros((R.T, n, 11))                    # mean riders per step, cell and area
-            np.add.at(self.area_riders, (R.z['step'], self.cell_of(origin), area), R.z['lam'].mean(0))
+            area = np.nan_to_num(average['decile'], nan=11).astype(int) - 1   # Xun Li let Claude modify (2026-12-29)
+            self.area_riders = np.zeros((data.T, n, 11))                 # mean riders per step, cell and area
+            np.add.at(self.area_riders, (average['step'], self.cell_of(average['origin']), area), average['riders'])
         self.tracked = [k for k in range(len(self.names)) if self.battery and self.range[k] > 0]
         # Xun Li let Claude modify (2026-12-18): band edges per type (battery_edges_km, else equal bands).
         self.band_edges_km = {}
@@ -239,11 +229,12 @@ class MelFleetModel:
         self.layers = [(k, b) for k in range(len(self.names))
                        for b in (range(self.num_bands[k]) if k in self.tracked else [None])]
         self.mu_dim = len(self.layers) * n
-        lm = ~R.z['fm']                                                  # stations: the origin of every last-mile record
-        station_x, station_y = R.z['origin_x'][lm], R.z['origin_y'][lm]
+        # Xun Li let Claude modify (2026-12-29)
+        lm = ~average['first_mile']                                      # stations: the origin of every last-mile record
+        station_xy = average['origin'][lm]
         if not lm.any():   # Xun Li let Claude modify (2026-12-25): first mile only, the stations are the trip ends
-            station_x, station_y = R.z['dest_x'], R.z['dest_y']
-        rail = np.unique(np.round(np.c_[(station_x - R.x0) / R.side, (station_y - R.y0) / R.side], 6), axis=0)
+            station_xy = average['dest']
+        rail = np.unique(np.round(station_xy, 6), axis=0)
         c = (np.arange(G) + 0.5) / G
         centres = np.array([(a, b) for a in c for b in c])               # cell index = x_idx * G + y_idx
         self.cell_km = torch.tensor(cdist(centres, centres) * self.side_km, dtype=torch.float32)
@@ -257,9 +248,9 @@ class MelFleetModel:
         # station's position (two stations in a cell: the one with more riders).
         self.station_cell = []
         if not lm.any():
-            ends = np.round(np.c_[(station_x - R.x0) / R.side, (station_y - R.y0) / R.side], 6)
+            ends = np.round(station_xy, 6)                               # Xun Li let Claude modify (2026-12-29)
             stations, which = np.unique(ends, axis=0, return_inverse=True)
-            riders = np.bincount(which.ravel(), R.z['lam'].mean(0))
+            riders = np.bincount(which.ravel(), average['riders'])
             stations = stations[np.argsort(-riders)]                     # most riders first
             self.station_cell, first = np.unique(to_cell(stations), return_index=True)
             self.station_xy = torch.tensor(stations[first], dtype=torch.float32)
@@ -268,7 +259,8 @@ class MelFleetModel:
             if t[k].get('charge_sites'):
                 with open(t[k]['charge_sites'], encoding='utf-8') as site_file:
                     rows = list(csv.DictReader(line for line in site_file if not line.startswith('#')))
-                sites = np.array([((float(row['x']) - R.x0) / R.side, (float(row['y']) - R.y0) / R.side) for row in rows])
+                # Xun Li let Claude modify (2026-12-29)
+                sites = data.to_square(*np.array([(float(row['x']), float(row['y'])) for row in rows]).T)
             dist_to_sites = cdist(centres, sites)
             nearest_xy, nearest_km = sites[dist_to_sites.argmin(1)], dist_to_sites.min(1) * self.side_km
             self.to_nearest_site[k] = torch.zeros(n, n)
@@ -346,13 +338,13 @@ class MelFleetModel:
         # whole day); init_battery [low, high], the start battery as shares of the range (default: full).
         window = cfg.get('time_window')
         to_minutes = lambda clock: int(str(clock).split(':')[0]) * 60 + int(str(clock).split(':')[1])
-        self.first_step, self.num_steps = 0, R.T
-        if window:
-            first_step, end_step = ((to_minutes(window[0]) - R.data_start_min) / R.step_min,
-                                    (to_minutes(window[1]) - R.data_start_min) / R.step_min)
-            if first_step != int(first_step) or end_step != int(end_step) or not 0 <= first_step < end_step <= R.T:
-                raise SystemExit(f'fleet.time_window {window}: on the {R.step_min}-min grid inside the data\'s window, from '
-                                 f'{R.data_start_min // 60:02d}:{R.data_start_min % 60:02d} for {R.T} steps')
+        self.first_step, self.num_steps = 0, data.T
+        if window:   # Xun Li let Claude modify (2026-12-29)
+            first_step, end_step = ((to_minutes(window[0]) - data.start_min) / data.step_min,
+                                    (to_minutes(window[1]) - data.start_min) / data.step_min)
+            if first_step != int(first_step) or end_step != int(end_step) or not 0 <= first_step < end_step <= data.T:
+                raise SystemExit(f'fleet.time_window {window}: on the {data.step_min}-min grid inside the data\'s '
+                                 f'window, from {data.start_min // 60:02d}:{data.start_min % 60:02d} for {data.T} steps')
             self.first_step, self.num_steps = int(first_step), int(end_step - first_step)
             R.first_step, R.T = self.first_step, self.num_steps   # the request replay uses the window
         low, high = cfg.get('init_battery') or (1.0, 1.0)
@@ -369,7 +361,7 @@ class MelFleetModel:
             self.init_band_share[k] = band_share
         self.group_index = {(k, b): self.groups.index((k, None if b is None else int(self.band_group[k][b])))
                             for k, b in self.layers}
-        self.num_rounds, self.round_min = num_rounds, R.step_min / num_rounds
+        self.num_rounds, self.round_min = num_rounds, data.step_min / num_rounds
         self.log = []
         MelFleetModel.current = self
 
@@ -1195,7 +1187,7 @@ def fleet_ratio_config(cfg, folder, k, mix, checkpoint, config_path, charging=No
             if k <= 0 or 'peak_requests' not in fleet:
                 raise SystemExit('--fleet_ratio needs k > 0 and a fleet: section with peak_requests (the training '
                                  'data\'s meta.json requests_per_step.peak)')
-            peak = json.load(open(folder.parent / 'meta.json'))['requests_per_step']['peak']
+            peak = read_meta(folder)['requests_per_step']['peak']   # Xun Li let Claude modify (2026-12-29)
             if cfg['exec_type'] != 'eval' and abs(peak - fleet['peak_requests']) > 1:
                 print(f"warning: fleet.peak_requests {fleet['peak_requests']} is not this training data's peak {peak}")
             L = int(np.floor(k * fleet['peak_requests'] + 0.5))
@@ -1324,7 +1316,7 @@ def main():
             raise SystemExit(f"training.horizon is {cfg['training']['horizon']}; fleet.time_window "
                              f"{cfg['fleet'].get('time_window')} has {fleet.num_steps} steps: "
                              f"set training.horizon: {fleet.num_steps}")
-        if fleet.first_step or fleet.num_steps < MelRequestSimulator.z['step'].max() + 1:
+        if fleet.first_step or fleet.num_steps < MelRequestSimulator.data.T:   # Xun Li let Claude modify (2026-12-29)
             original_init = envmod.VehicleRepositioningSimultaneous.__init__
 
             def windowed(env, *init_args, **init_kwargs):
