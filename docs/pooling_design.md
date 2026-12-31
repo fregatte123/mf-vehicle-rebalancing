@@ -1,4 +1,5 @@
 <!-- Xun Li let Claude modify (2026-12-27): new file, the design of the pooling feature. -->
+<!-- Xun Li let Claude modify (2026-12-31): new point 59 and line 54, a vehicle may reposition right after its trip (test). -->
 
 # Pooling: design
 
@@ -310,6 +311,35 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 - **Rule:** the policy decides for each vehicle type where free vehicles go and which vehicles charge. Its network, inputs and outputs stay as
   today. It does not decide who shares a vehicle or which vehicle takes a group: that is a fixed rule (lines 1-42 and 50-51).
 - **Basis:** Xun Li: "yes" (2026-12-29).
+
+#### 59. After a trip, the policy decides again: stay at the station, or move (test only) · ✅ AGREED, details ⬜ NOT CHECKED
+
+- **Old rule (line 52):** after its trip, a vehicle stands at the station until the next step.
+- **New rule, agreed by Xun Li on 2026-12-31 ("Yes, change the test"):** as soon as the trip ends, the policy decides again for this vehicle:
+  stay at the station, or move to a better place. It can move only as far as it can drive before it is free again (line 54).
+- **Example:** a car ends its trip at 06:08. 12 minutes are left until 06:20, so it can drive at most 5 km (25 km/h). At 06:20 it is free at
+  the new place. Before, it stood at the station until 06:20, and without a new trip until 06:40.
+- **Details, added by Claude, ⬜ not checked by Xun Li:**
+  - The policy sees the type, the station and the battery after the trip. Everything else (where the vehicles are, demand, time) is the same
+    as for the other vehicles in this step.
+  - If the policy asks for a longer drive, the vehicle keeps the direction and drives only as far as it can.
+  - If the policy wants the vehicle to charge, it stays at the station. It goes to charge at the next step start, as today.
+- **Not changed:** one trip per vehicle and step, no riders on this drive, the matching, and the training. The training comes later, in its own
+  part: until then the policy does not know that vehicles can leave the station after a trip.
+- **Switch:** `reposition_after_trip: true` in the fleet settings. Without it, everything is as before.
+- **Why:** with 580 vehicles, 63% of the vehicles got no new trip in the first step after their trip. They stood 30 minutes on average until
+  the policy could reposition them (15 test dates, 5 repeats).
+- **First test, 2026-12-31** (580 vehicles, our policy with fairness, not trained for the rule, 15 test dates, 5 repeats), in % of the riders:
+
+  | | Old rule | New rule |
+  |---|---|---|
+  | All areas | 81.5 | 85.3 |
+  | Lowest area | 78.6 | 79.5 |
+  | Gap between the areas, in points | 14.6 | 14.8 |
+  | km of all vehicles per morning | 14,330 | 17,306 |
+
+  Switch off: all saved results are the same as before the change (same random numbers, 5 test dates).
+  Xun Li, 2026-12-31: "good we can accept it".
 
 #### 33. The training gets the groups as a table of averages · ✅ AGREED
 
@@ -625,6 +655,7 @@ Example: 4 cars arrive at a station. That is 4 / 1160 = 0.345% of all vehicles (
 | 51 | `J_u = {(v, pos) : s_v = s_u, m < min(Tc(g_v), E(g_v)), pos > number of p with B_p <= m, insert(g_v, pos, u) keeps lines 10-13}`, `(v*, pos*) = the (v, pos) in J_u with the smallest E(insert(g_v, pos, u)) - E(g_v)`, `g_(v*) = insert(g_(v*), pos*, u)` | test: a waiting rider u joins a vehicle that is already driving. Done in every minute before the groups of line 32 are made, one rider after the other in the order of asking. `J_u` = all allowed pairs (v, pos). v = car or shuttle that got a trip in an earlier minute of this step, g_v = all its riders in pickup order (already in the vehicle or picked up later on this trip), s_v = its station, s_u = station of rider u. pos = place of rider u in this pickup order (1 = first). `number of p with B_p <= m` = riders already in the vehicle in minute m (p = a position in the pickup order, B_p = real minute of this pickup). Tc(g_v) = the group closes (lines 4, 5), E(g_v) = arrival at the station before rider u joins. The limits of lines 10-13 are checked for all riders with the real times B (lines 33, 34), not with the planned times A. The vehicle turns at once (line 7). Same minutes: the smallest vehicle number, then the earlier position. No allowed place: the rider stays in `W_m`. Check on 3 test dates (Claude's calculation, not the simulator): 47% of the served riders join this way | ✅ AGREED |
 | 52 | `E_v = B_n + dist(o_(u_n), s) / speed_k`, `y_v = s`, `free_v = step + ceil(E_v / 20)`, `km_v = (E_v - start_v) * speed_k`, `battery_v = battery_v - km_v` if `km_v <= battery_v`, else the vehicle and all its riders are stranded | test: the vehicle after its trip, with all riders who joined on the way. E_v = minutes from the start of this step until the arrival. free_v = number of the step when it is free again. start_v = minute when it got the trip. The km are the whole route, because the vehicle drives without a stop. Stranded: as today with one rider; the vehicle is not used any more on this day. Check on 3 test dates (Claude's calculation, not the simulator): minutes * speed = length of the route for every trip, and free_v is the same step as with the rule in the code of today | ✅ AGREED |
 | 53 | `served_u = 1 if rider u got a vehicle (line 41 or 51) and is not stranded, else 0`, `SR = sum over u in U of served_u / number of riders in U`, `SR_e = sum over u in U_e of served_u / number of riders in U_e` | test: service rate. U = all riders who ask from 06:00 to 10:00, all test dates together. U_e = those who start in area e (10 deciles and the places without a decile). Every rider counts once and in the own area, also when a trip has riders of different areas. As today, only a trip can now have more than one rider | ✅ AGREED |
+| 54 | `rest_v = 20 * ceil(E_v / 20) - E_v`, `y_v = s + m_v` if `pgo_v <= draw_v < pgo_v + prep_v`, else `y_v = s`, with `length(m_v) <= rest_v * speed_k / 60` | test, point 59, only with the switch `reposition_after_trip`; it replaces `y_v = s` of line 52. rest_v = minutes from the end of the trip until vehicle v is free again, in full minutes. pgo_v, prep_v, m_v = answer of the policy at station s with the battery after the trip: share go charge, share reposition, move in km. draw_v = random number between 0 and 1. speed_k = km/h of an empty vehicle. A longer move is made shorter, the direction stays. Then the movement noise is added, as for every reposition. battery_v is lowered by the km of the drive. Example: E_v = 8, rest_v = 12 minutes, car 25 km/h: at most 5 km | ✅ rule, ⬜ details |
 
 Lines 51-53 were written on 2026-12-29. Now all testing lines are written: 1-5 and 7-17 (same rules as in the training), 50 instead of 6, and 31-42, 51-53. Xun Li, 2026-12-29: list them by category, not one by one.
 Confirmed by Xun Li for the test, 2026-12-29: 1, 2, 3 (riders), 50, 7, 8, 9 (planned times), 4, 5, 10, 11, 12, 13 (limits), 51 (joining), 14-17 (groups), 32 (list of trips), 31 and 33-42 (matching), 52 (after the trip), 53 (service rate). **The testing formula is complete (2026-12-29).** The letter m stays: the minute in which the test is now, counted from the step start (0-19).

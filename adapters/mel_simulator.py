@@ -193,6 +193,8 @@ class MelFleetModel:
         self.battery = cfg.get('battery', True)
         # Xun Li let Claude modify (2026-12-24): test switch, the most steps a trip holds its vehicle (None: no limit)
         self.max_trip_steps = cfg.get('max_trip_steps')
+        # Xun Li let Claude modify (2026-12-31): test switch, the policy decides again for a vehicle after its trip (54)
+        self.reposition_after_trip = cfg.get('reposition_after_trip', False)
         self.B, self.tau_s, self.trips = cfg.get('battery_layers', 6), cfg.get('swap_steps', 1), cfg.get('trips_per_step', 1)
         # Xun Li let Claude modify (2026-12-18): bands per type.
         self.num_bands = np.array([x.get('battery_layers', self.B) for x in t], int)
@@ -817,12 +819,13 @@ class MelFleetModel:
             km[is_type] = self.nearest_site_km[k][cells[is_type]]
         return km
 
-    def layer_of(self):
+    def layer_of(self, soc=None):
         """Each vehicle's battery band from its km left; -1 without a battery."""
+        soc = self.soc if soc is None else soc           # Xun Li let Claude modify (2026-12-31): also after a trip (54)
         band = np.full(len(self.kind), -1)               # Xun Li let Claude modify (2026-12-18): from the band edges
         for k in self.tracked:
             is_type = self.kind == k
-            band[is_type] = np.clip(np.searchsorted(self.band_edges_km[k], self.soc[is_type], side='right') - 1,
+            band[is_type] = np.clip(np.searchsorted(self.band_edges_km[k], soc[is_type], side='right') - 1,
                                     0, self.num_bands[k] - 1)
         return band
 
@@ -845,6 +848,7 @@ class MelFleetModel:
         self.swap_draw = np.zeros(n_veh, bool)
         # Xun Li let Claude modify (2026-12-22): match first: nobody repositions unless the fleet policy draws it.
         self.reposition_draw, self.reposition_move = np.zeros(n_veh, bool), np.zeros((n_veh, 2))
+        self.policy_of_step = None                       # Xun Li let Claude modify (2026-12-31): for (54)
         if not isinstance(policy, MelFleetPolicy):
             return policy
         fleet = self
@@ -874,6 +878,9 @@ class MelFleetModel:
             # Xun Li let Claude modify (2026-12-18): x demand_scale, requests / this fleet's L (--fleet_ratio).
             a = policy(torch.cat([states, onehot, level, site_share], 1), mu_in, demand * fleet.demand_scale, exploration,
                        None if step_ is None else fleet.first_step + step_)   # Xun Li let Claude modify (2026-12-19)
+            # Xun Li let Claude modify (2026-12-31): kept for the vehicles that end a trip in this step (54)
+            fleet.policy_of_step = policy, (mu_in, demand * fleet.demand_scale, exploration,
+                                            None if step_ is None else fleet.first_step + step_)
             # Xun Li let Claude modify (2026-12-18): x policy_charges (charging: rule, the policy sends nobody).
             # Xun Li let Claude modify (2026-12-22): the shares with each vehicle's own battery and cell: go-charge
             # (masked with charging: rule, whose rule sends in before_matching), each destination, stay.
@@ -927,6 +934,50 @@ class MelFleetModel:
         return (ra_states[k], torch.from_numpy(mc[keep]).to(mask_controlled.device),
                 torch.from_numpy(rep[keep]).type(rep_next.dtype).to(rep_next.device))
 
+    # Xun Li let Claude modify (2026-12-31): new method, a vehicle may reposition right after its trip.
+    def move_after_trip(self, env, step, matched, km):
+        """The policy decides again for every vehicle v whose trip ended at a station s in this step (point 59).
+
+        (54) rest_v = 20 * ceil(E_v / 20) - E_v: minutes from the end of the trip until v is free again
+             y_v = s + m_v if pgo_v <= draw_v < pgo_v + prep_v, else y_v = s, with length(m_v) <= rest_v * speed_k / 60
+        pgo_v, prep_v, m_v: go charge, reposition and the move, for the place s and the battery after the trip; the other
+        inputs of the policy are those of this step. matched: per vehicle of self.avail; km: km of every vehicle in this
+        step, the km of these moves are added. Returns the numbers of the vehicles that moved."""
+        vs, dev = MelVehicleSimulator.current, env.ra_states.device
+        after_trip = np.flatnonzero(matched & (vs.trips > 0))                    # without the stranded vehicles
+        if self.policy_of_step is None or not len(after_trip):
+            return np.zeros(0, int)
+        # the rows of the matched vehicles in ra_states come after the repositioned ones, in the order of self.avail
+        rows = torch.from_numpy(len(self.rep_idx) + np.cumsum(matched)[after_trip] - 1).to(dev)
+        ids, station = self.avail[after_trip], env.ra_states[rows]
+        kind, soc, battery_range = self.kind[ids], self.soc - km, np.where(self.range > 0, self.range, 1)
+        band, cells = self.layer_of(soc)[ids], self.cell_of(station.cpu().numpy())
+        # the inputs of the policy, as in eval_policy: place, type, battery level of the band's group, way to a site
+        level = np.ones(len(ids))
+        for k in (self.tracked if self.policy_charges else []):
+            level[kind == k] = self.group_level[k][self.band_group[k][band[kind == k]]]
+        site_share = self.nearest_site_km_of(cells, kind) / battery_range[kind]
+        seen = np.column_stack((np.eye(len(self.names))[kind], level, site_share))
+        policy, step_inputs = self.policy_of_step
+        with torch.no_grad():
+            answer = policy(torch.cat([station, torch.tensor(seen, dtype=station.dtype, device=dev)], 1), *step_inputs)
+            battery = torch.tensor(soc[ids] / battery_range[kind], dtype=torch.float32, device=dev)
+            can_charge = torch.from_numpy((band >= 0) & self.policy_charges).to(dev)
+            _, go, rep = self.action_shares(policy, torch.from_numpy(kind).to(dev), step, battery, answer, can_charge)
+        go, rep, draw = go.cpu().numpy(), rep.cpu().numpy(), np.random.random(len(ids))
+        move = self.move_of(answer).cpu().numpy() * self.reach[kind][:, None]    # m_v, share of the side of the map
+        longest = vs.held_min[after_trip] / 60 * self.v0[kind] / self.side_km    # rest_v * speed_k / 60, the same unit
+        move *= np.minimum(1, longest / np.maximum(np.linalg.norm(move, axis=1), 1e-9))[:, None]
+        moves = (go <= draw) & (draw < go + rep) & (longest > 0)
+        ids, rows, start = ids[moves], rows[torch.from_numpy(moves).to(dev)], station[torch.from_numpy(moves).to(dev)]
+        if len(ids):
+            step_to = torch.from_numpy(move[moves]).type(start.dtype).to(dev)
+            end = env.add_noise_to_states(torch.clamp(start + step_to, env.state_space[0], env.state_space[1]))
+            env.mu = env.mu - env.mf_deterministic_step(start) + env.mf_deterministic_step(end)
+            env.ra_states[rows] = end
+            km[ids] += (torch.linalg.norm(end - start, dim=1) * self.side_km).cpu().numpy()
+        return ids
+
     def after_step(self, env, step, mask_controlled, matched_mask):
         """Hook C: battery used, trips that run past the step end, swap countdowns (full again at 0), the newly sent
         scooters placed at their nearest station, the vehicles out of service put back into ra_states and mu.
@@ -952,6 +1003,8 @@ class MelFleetModel:
             env.mu = env.mu - env.mf_deterministic_step(env.ra_states[rows]) + env.mf_deterministic_step(end)
             env.ra_states[rows] = end
             km[self.moved_idx] += (torch.linalg.norm(end - start, dim=1) * self.side_km).cpu().numpy()
+        # Xun Li let Claude modify (2026-12-31): the vehicles after a trip (54)
+        moved_after_trip = self.move_after_trip(env, step, m, km) if self.reposition_after_trip else np.zeros(0, int)
         tracked = np.isin(self.kind, self.tracked)
         self.soc[tracked] -= km[tracked]
         busy = np.zeros(n, int)
@@ -1023,7 +1076,8 @@ class MelFleetModel:
                              # Xun Li let Claude modify (2026-12-21): km with a rider and to a site
                              km_ride=per(self.avail, vs.km_ride), km_charge=per(np.arange(n), charge_km),
                              # Xun Li let Claude modify (2026-12-24): real trip minutes and minutes held after trips
-                             trip_min=per(self.avail, vs.trip_min), held_min=per(self.avail, vs.held_min)))
+                             trip_min=per(self.avail, vs.trip_min), held_min=per(self.avail, vs.held_min),
+                             moved_after_trip=per(moved_after_trip)))   # Xun Li let Claude modify (2026-12-31): (54)
         order = np.r_[self.rep_idx, self.avail[m], self.avail[~m], self.out_idx]   # the order of the new ra_states
         self.kind, self.soc, self.wait, self.busy = self.kind[order], self.soc[order], wait[order], busy[order]
         self.number = self.number[order]                 # Xun Li let Claude modify (2026-12-29)
