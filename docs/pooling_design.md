@@ -2,7 +2,7 @@
 
 # Pooling: design
 
-**Status (2026-12-29): all points and formula lines are agreed.** The code is written part by part,
+**Status (2026-12-30): all points and formula lines are agreed. Not checked: only the charging power of the Holon (point 44).** The code is written part by part,
 each part only when Xun Li says so. Written: the dataset (parts 1a and 1b of `docs/pooling_code_plan.md`).
 
 Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-scooters).
@@ -261,9 +261,28 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 
 #### 22. An e-scooter takes 1 waiting rider, also one out of a group · ✅ AGREED
 
+<!-- Xun Li let Claude modify (2026-12-30): new speed and battery. A 15-minute limit for the ride was added and removed again on the same day. -->
+
 - **Rule:** the rider goes directly to the station. E-scooters are given in the same minute and in the same decision as cars and shuttles.
+  The ride has **no time limit**. The e-scooter must be within 834 m of the rider, like all types (line 37).
+- **Example:** a rider 2 km from the station (8 minutes) can take an e-scooter, and also a rider 8 km away (32 minutes).
 - **Why:** few riders stay alone. Otherwise most of the 357 e-scooters would stand still.
-- **Basis:** Xun Li: "Yes to all" (2026-12-29, points 18-23, 25, 33). Before: only after the own car group was closed.
+- **Attention:** in the old test (1,160 vehicles), 40% of the e-scooter rides would take more than 15 minutes at 15 km/h, 20% more than
+  20 minutes, and the longest 32 minutes. The service rate does not show this.
+- **Speed:** 15 km/h, with and without a rider, the general speed of real human riders. The legal limit for riders in Victoria is 20 km/h.
+  Sources: Pazzini et al. 2022 (204 e-scooters in Trondheim, 15.4 km/h), Kegalle et al. 2025 (e-scooters limited to 20 km/h, 16.7 to 18.1 km/h),
+  Abouelela et al. 2023 (whole trips, about 12 km/h, about 15 km/h in the morning). Without a rider it is an assumption: no source shows this speed.
+- **Battery:** 60 km range, before 30 km. Example vehicle: Segway Max S100 with the 1,033 Wh battery (Segway's page: 80 km at 20 km/h with 85 kg).
+  1,033 Wh / 15.9 Wh per km (Jia and Gao 2025, shared e-scooters in 100 European cities) = 65 km; 60 km leaves a little for the self-driving, whose
+  energy is not known. The swap stays 20 minutes (one step). For the settings: 20 battery bands of 3 km, before 10.
+- **Basis of the speed and the battery:** Xun Li: "escooter speed 15 battery 60 seat 1" (2026-12-30).
+  Before that: "we can use the general speed used by real human ride escoooter", then "ok" to the question if 15 km/h is the
+  right number (2026-12-30). Before, on the same day: 9 km/h ("ok use 9"), from a news article on the Victorian trial (NewsWire, 4 April 2024) and
+  the UK national evaluation of e-scooter trials, section 3.5 (2.2 km in 14 minutes = 9.4 km/h, whole trips).
+- **Settings:** they still have 9 km/h and 30 km. The formula lines (32 in the test, 20-25 in the training) and the code need no change.
+- **Basis of the rule:** Xun Li: "remove 15 min limit" (2026-12-30). Before, on the same day: at most 15 minutes ("we should plus the 15-minute
+  limit, which may affact both training and testing"). Before that: no limit (Xun Li: "Yes to all", 2026-12-29, points 18-23, 25, 33).
+  Before that: only after the own car group was closed.
 
 #### 23. Every minute: first join a driving vehicle, then decide all waiting riders together · ✅ AGREED
 
@@ -430,11 +449,14 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 
 #### 44. After that, we compare three fleets · ✅ AGREED
 
-- **Rule:** 59 Navya shuttles (15 seats, 11 km/h), 59 Holon shuttles (15 seats, 25 km/h), or 59 more cars and no shuttle. The other vehicles stay
-  the same. The Holon changes only the speed.
+- **Rule:** 59 Navya shuttles (15 seats, 11 km/h), 59 Holon shuttles (15 seats, 24 km/h, 290 km range), or 59 more cars and no shuttle. The
+  other vehicles stay the same. The car does not change (4 seats, 25 km/h, 330 km range).
+  <!-- Xun Li let Claude modify (2026-12-30): new Holon values. Before: 25 km/h, and "The Holon changes only the speed." -->
 - **Trainings:** the Navya fleet is run 3 of point 43. The other two need an own training each, with pooling on.
-- **Attention:** 25 km/h is the maker's figure. The Holon is not in service yet.
-- **Basis:** Xun Li: "yes" (2026-12-29).
+- **Attention:** 24 km/h is our choice, Holon gives only the top speed (60 km/h). 290 km and the 114 kWh battery are claims of the companies. The 15
+  places are 9 seats and 6 standing places. The Holon is not in normal service yet.
+- **Not checked by Xun Li:** 60 kW charging power for the Holon (Claude's assumption, Holon gives no number).
+- **Basis:** Xun Li: "yes" (2026-12-29), and "shuttle speed 24 battery 290 seats 15 / car not change" (2026-12-30).
 
 #### 45. What the results show · ✅ AGREED
 
@@ -541,7 +563,7 @@ Only the lines with ✅ are agreed. Lines 4, 5, 6, 7, 14, 32 and 36 were changed
 | 20 | `a^k_jrs = (1 / number of groups in G^k_js) * sum over g in G^k_js of c_r(g)` | training: average riders from cell r on one trip of type k that starts in cell j and goes to station s. `G^k_js` = all finished groups of type k (lines 1-17) of this step, over the 101 training dates, with first pickup in cell j and station s. `c_r(g)` = riders of group g who start in cell r. Shuttle: only groups with 4 or more riders. E-scooter: a = 1 for r = j, else 0. No group: this trip cannot be chosen | ✅ AGREED |
 | 21 | `n^k_js = sum over r of a^k_jrs` | training: average riders on one trip of type k from cell j to station s, all pickup cells together. E-scooter: 1. On 24 training dates: car 2.6, shuttle 4.8 riders per group | ✅ AGREED |
 | 22 | `z_js = number of groups in G^shuttle_js / (101 * 1160)` | training: shuttle groups with 4 or more riders per date that start in cell j and go to station s, / 1160. This is the most shuttle trips that can start there (used in line 26). Only for shuttles: cars and e-scooters can take a group of 1, so for them the riders are the limit (line 25) | ✅ AGREED |
-| 23 | choose `x` to maximize `sum over k, i, j in N(i), s of (2 * n^k_js - d_ij) * x^k_ijs` | training: the goal of the matching. `x^k_ijs` = the unknown: vehicles of type k from cell i that start a trip with first pickup in cell j to station s, / 1160. `N(i)` = cell i and the 8 cells around it. `d_ij` = distance of the two cell centres, side of the map = 1. 2 = `cruising_cost`, as today. Today: `2 - d_ij`, the same with n = 1. **One matching for all three types together**, not one after the other | ✅ AGREED |
+| 23 | choose `x` to maximize `sum over k, i, j in N(i), s of (2 * n^k_js - d_ij) * x^k_ijs` | training: the goal of the matching. `x^k_ijs` = the unknown: vehicles of type k from cell i that start a trip with first pickup in cell j to station s, / 1160. `N(i)` = cell i and the 8 cells around it. `d_ij` = distance of the two cell centres, side of the map = 1. 2 = `cruising_cost`, as today. Today: `2 - d_ij`, the same with n = 1. **One matching for all three types together**, not one after the other. On 2026-12-31 we tried 10 minutes in place of this rule and went back on the same day, because the training took too long (Xun Li: "keep the original raius, do not use time"). One round took 2.5 minutes instead of 20 seconds. | ✅ AGREED |
 | 24 | `sum over j in N(i), s of x^k_ijs <= F^k_i` for all k, i | training: not more trips than free vehicles, for every type and every cell separately. One vehicle makes one trip per step. Vehicles can stay without riders (<=, not =). Today: one limit per cell for all types together | ✅ AGREED |
 | 25 | `sum over k, i, j in N(i) of a^k_jrs * x^k_ijs <= delta_rs` for all r, s | training: every rider is served at most once. For each start cell r and station s, the trips of all three types together take at most the riders who ask. A trip takes riders in every cell of its route, not only in the first. Simplification: when one type takes riders, the average trips of the other types stay as they are | ✅ AGREED |
 | 26 | `sum over i of x^shuttle_ijs <= z_js` for all j, s | training: from first pickup cell j to station s, not more shuttle trips than shuttle groups with 4 or more riders. Checked on 24 training dates: 44 shuttle trips per date with this limit, 99 without it, so 55 trips would have no real group | ✅ AGREED |
@@ -593,7 +615,7 @@ Example: 4 cars arrive at a station. That is 4 / 1160 = 0.345% of all vehicles (
 | 34 | `B_(p+1) = B_p + dist(o_(u_p), o_(u_(p+1))) / speed_k` | test: real minute of the next pickup, p = 1 ... n-1. Same rule as line 7 (straight line, no stop time), but it starts from the real `B_1`. If a rider was taken out of the group, the vehicle drives directly to the next one | ✅ AGREED |
 | 35 | `tau_vh = B_n + dist(o_(u_n), s) / speed_k - m` | test: minutes that vehicle v needs for trip h, from its start in minute m until the station s. It contains the drive to the first rider (L of line 9 does not). Used to choose between plans with the same number of riders (line 39) and to know when the vehicle is free again (line 31) | ✅ AGREED |
 | 36 | `k_v = k_h` and `n_h >= least_k` with k = `k_v`; `least` = 4 (shuttle), 1 (car), 1 (e-scooter) | test, condition 1 of 3 for an allowed pair (v, h): vehicle and trip have the same type, and a shuttle takes only a trip with **4 or more** riders (exactly 4 is allowed). `k_h` = the list of line 32 that the trip comes from. `P_m` = all pairs (v, h) for which lines 36, 37 and 38 hold in minute m. It does not reserve riders for one type: a rider can be in trips of several types. Checked on 3 test dates: 4 or more 76.1% served, more than 4 76.0%. Changed 2026-12-29, confirmed by Xun Li, before: only `k_v = k_h` | ✅ AGREED |
-| 37 | `dist(y_v, o_(u_1)) <= R`, R = 834 m | test, condition 2 of 3 for an allowed pair (v, h): straight line from the real place of the vehicle to the first rider of the trip, same radius for all types, as in the test today. The later pickups have no radius | ✅ AGREED |
+| 37 | `dist(y_v, o_(u_1)) <= R`, R = 834 m | test, condition 2 of 3 for an allowed pair (v, h): straight line from the real place of the vehicle to the first rider of the trip, same radius for all types, as in the test today. The later pickups have no radius. On 2026-12-31 we tried 10 minutes in place of this rule and went back on the same day, because the training took too long (Xun Li: "keep the original raius, do not use time"). In the code: the method `within_reach`. | ✅ AGREED |
 | 38 | `B_p - t_(u_p) <= 10` for all p = 1 ... n | test, condition 3 of 3 for an allowed pair (v, h): every rider of the trip is picked up at most 10 minutes after asking, with the real vehicle and the real start minute. If it fails, a shorter trip of line 32 can still be allowed. It is a safety check: car and shuttle groups always keep it, because they were planned with the same start minute and 834 m (line 50). An e-scooter can break it only for a rider at 834 m who has already waited more than 4.4 minutes. On 3 test dates it removed no pair of any type. With pooling on, this replaces the rule of today (matched only in the first 5 minutes after asking, `waiting_rounds: 5`). With pooling off, the rule of today stays | ✅ AGREED |
 | 39 | `max over x of sum over (v,h) in P_m of (n_h - 0.0001 * tau_vh) * x_vh` | test: the plan with the most riders, and for the same number of riders the one with the least total trip time. One matching for all three types together, once per minute. `x_vh` = 1: vehicle v takes trip h, `n_h` = riders of trip h. Checked on 3 test dates: served 64.6% with 0, 66.7% with 0.0001, 65.2% with 0.05 | ✅ AGREED |
 | 40 | `sum over h with (v,h) in P_m of x_vh <= 1` for every v in `V_m` | test: every free vehicle takes at most one trip in this minute, or none. Together with line 31: at most one trip per vehicle and step | ✅ AGREED |

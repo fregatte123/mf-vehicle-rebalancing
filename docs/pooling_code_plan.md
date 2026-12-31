@@ -262,7 +262,192 @@ The service rates are close, but the training uses the shuttles much more than t
 
 Points 43-45, 47.
 
-- Run 3: 100 epochs with the new data folder and pooling on, then the test.
+- Run 3: 100 epochs with the new data folder and pooling on, then the test. **Done on 2026-12-29** (settings of run 1; only the data folder, the seats, the 4 riders for a shuttle and pooling changed).
+
+  Riders served in % of the riders who asked, 06:00-10:00. Test: the same 15 dates for all runs, 5 repeats. Training: the training model, average riders of the 101 training dates (run 1: old rider data).
+
+  | Run | Policy | Test | Training: lowest area | Training: all riders | Test: lowest area | Test: all riders |
+  |---|---|---|---|---|---|---|
+  | 1 | trained without pooling | without pooling | 51.6 | 60.6 | 49.4 | 60.9 |
+  | 2 | the policy of run 1 | with pooling | 78.7 | 83.2 | 81.7 | 85.5 |
+  | 3 | trained with pooling | with pooling | 85.2 | 88.9 | 85.7 | 89.1 |
+
+  Two more policies in the same test with pooling (2026-12-29, Xun Li: "yes, run the two tests and add the rows"):
+
+  | Policy | Test: lowest area | Test: all riders | Gain over no repositioning | All km per date | Km without a rider, in % of all km |
+  |---|---|---|---|---|---|
+  | Nobody repositions | 64.4 | 76.1 | - | 7,501 | 14.9 |
+  | Jusup's policy (201 epochs, his stopping rule, trained without pooling) | 67.7 | 77.5 | +1.4 | 8,249 | 20.8 |
+  | Run 2 | 81.7 | 85.5 | +9.5 | 16,734 | 55.8 |
+  | Run 3 | 85.7 | 89.1 | +13.0 | 16,363 | 52.0 |
+
+  Changes for Jusup's policy, outside the repository code: demand as riders / 1160; a move is at most what the vehicle can drive in one step;
+  charging by the simple rule at 20% battery (also for "nobody repositions"; runs 2 and 3 charge by their policy). His vehicles reposition before the
+  matching, as in his paper. His policy repositions about 250 vehicles per date, almost all before 07:20; in his own simulator it is the same.
+
+  Trips and riders of run 3 per date:
+
+  | Type | Training: trips | Training: riders | Test: trips | Test: riders | Test: riders per trip |
+  |---|---|---|---|---|---|
+  | Shuttle | 114 | 709 | 14 | 115 | 8.39 |
+  | Car | 1,526 | 4,518 | 1,927 | 5,494 | 2.85 |
+  | E-scooter | 566 | 566 | 361 | 361 | 1.00 |
+
+  Km without a rider in the test, in % of all km: run 1 49.4, run 2 55.8, run 3 52.0. Open: the training predicts about 8 times more shuttle trips than the test makes.
+### Four comparisons with pooling (decided by Xun Li, 2026-12-29 and 2026-12-30)
+
+All use the first mile 06:00-10:00, 1,160 vehicles (except the vehicle-type groups in 3), the new riders, the same 15 test dates and 5 repeats. No repository code changes.
+
+1. **Fairness, Jusup's method against ours** ("I want to draw more point in the curve"). Jusup: accessibility level p = 0, 0.2, 0.4, 0.6,
+   0.75, 0.85. Ours: lambda_F = 0, 0.2, 0.4, 0.6, 0.8, 1, each 100 more epochs from run 3 (also lambda_F = 0).
+   **Decision of Xun Li, 2026-12-30: "Fairness is needed not use pof".** The price of fairness is not used. Fairness is shown with the service rate of the
+   lowest area and the gap between the areas (highest - lowest area), next to the service rate of all riders.
+   p and lambda are not the same thing, so the methods are compared at the same service rate of the lowest area.
+   **Changed on 2026-12-30:** p = 0.85 is not used. In that training the accessibility rule was broken in all 13 checked steps, so the policy did not learn
+   and repositions almost nobody (0.2% of the vehicles). New points instead: p = 0.1, 0.3, 0.5. p = 0 and p = 0.2 are trained three times, because p = 0
+   served fewer riders than p = 0.2 (73.0% against 84.2% of the riders who asked).
+   **Correction:** the row "Jusup's policy" above was trained with the vehicles starting where the riders are. His paper starts them evenly for p = 0.
+   The policy p = 0 of this comparison replaces that row.
+2. **Fairness, one vehicle type against the mix** ("yes, use 1,160 AVs for every fleet"). 1,160 shuttles, 1,160 cars, 1,160 e-scooters, each with the
+   six lambda_F and our method. The same number of vehicles is not the same number of seats: 17,400 / 4,640 / 1,160, the mix has 4,218.
+3. **Shapley value** ("all I need": for the algorithm modules and for the vehicle types). v(S) = service rate with only the parts of S; once for all
+   riders, once for the lowest area.
+   - Modules: repositioning, pooling, learned charging (without it: the rule at 20% battery), fairness (lambda_F = 0.6; without it 0).
+     Learned charging and fairness are parts of the trained policy. Without repositioning there is no trained policy, so there they change nothing.
+     Agreed by Xun Li: "Yes, these four" (2026-12-30).
+   - Vehicle types: 59 shuttles, 744 cars, 357 e-scooters. Every group of types keeps its own vehicles and gets its own training. No vehicles: 0.
+4. **The six measures of Jusup's paper (section 5.3.2)** for his method and ours, with and without fairness ("using jusup paper's metric to compare
+   our algorithm with jusup alogrithm, fairness version and non-fairness version"). Per time step, then the mean over the steps and dates:
+   - accessibility: zones with at least one free vehicle / all 520 zones
+   - fulfillment: zones with at least 90% of their requests served / zones with at least one request in the step (our choice, the paper does not say it)
+   - utilization: vehicles with a rider trip, new or still driving / all vehicles
+   - rebalancing: vehicles that reposition / all vehicles
+   - pickup distance: metres from the matched vehicle to its first rider
+   - service rate: riders served / riders who asked
+
+**300-epoch version** (Xun Li, 2026-12-30: "after all the task, you can try to run epoch 300 version if it can finished before 9:00am"): the same settings, but 300
+epochs for every policy that starts from zero, and the stopping rule off (it would stop after 100 or 200 epochs). The fairness policies again get 100 more
+epochs from that policy. Order: the mix with the six lambda_F, the fleets with one type, the vehicle-type groups, the module groups. A group starts only if it can finish in time.
+
+**Results page** ("all the result should use html to display"): `mel_mfc_eval_fleet/pooling_comparisons.html`.
+
+**Results of the four comparisons (2026-12-30).** Test with pooling, riders served in % of the riders who asked, lowest area / all riders.
+
+| Policy | 100 epochs | 300 epochs |
+|---|---|---|
+| Nobody repositions | 64.4 / 76.1 | - |
+| Jusup, p = 0 (his stopping rule, 201 to 501 epochs, mean of 3 trainings) | 64.7 / 75.6 | - |
+| Jusup, p = 0.1 (his stopping rule, 201 to 501 epochs) | 76.5 / 83.2 | - |
+| Jusup, p = 0.2 (his stopping rule, 201 to 501 epochs, mean of 3 trainings) | 78.7 / 83.6 | - |
+| Jusup, p = 0.3 (his stopping rule, 201 to 501 epochs) | 71.5 / 81.8 | - |
+| Jusup, p = 0.4 (his stopping rule, 201 to 501 epochs) | 66.4 / 78.6 | - |
+| Jusup, p = 0.5 (his stopping rule, 201 to 501 epochs) | 64.2 / 76.7 | - |
+| Jusup, p = 0.6 (his stopping rule, 201 to 501 epochs) | 53.2 / 68.9 | - |
+| Jusup, p = 0.75 (his stopping rule, 201 to 501 epochs) | 33.1 / 44.5 | - |
+| Ours, the mix, lambda_F = 0 | 85.8 / 89.2 | 91.7 / 94.4 |
+| Ours, the mix, lambda_F = 0.2 | 85.7 / 89.0 | 91.9 / 94.5 |
+| Ours, the mix, lambda_F = 0.4 | 85.5 / 89.0 | 92.2 / 94.6 |
+| Ours, the mix, lambda_F = 0.6 | 85.1 / 88.8 | 91.9 / 94.5 |
+| Ours, the mix, lambda_F = 0.8 | 84.8 / 88.6 | 92.7 / 94.6 |
+| Ours, the mix, lambda_F = 1 | 84.6 / 88.7 | 92.3 / 94.4 |
+| Ours, 1,160 cars, lambda_F = 0 | 90.2 / 92.8 | 93.6 / 95.5 |
+| Ours, 1,160 cars, lambda_F = 0.2 | 90.6 / 92.7 | 93.9 / 95.5 |
+| Ours, 1,160 cars, lambda_F = 0.4 | 90.3 / 92.4 | 93.8 / 95.6 |
+| Ours, 1,160 cars, lambda_F = 0.6 | 89.5 / 92.2 | 94.3 / 95.8 |
+| Ours, 1,160 cars, lambda_F = 0.8 | 88.3 / 91.9 | 94.3 / 95.9 |
+| Ours, 1,160 cars, lambda_F = 1 | 89.9 / 92.6 | 94.7 / 96.0 |
+| Ours, 1,160 e-scooters, lambda_F = 0 | 40.2 / 52.4 | 41.9 / 53.8 |
+| Ours, 1,160 e-scooters, lambda_F = 0.2 | 41.1 / 53.3 | 44.8 / 53.8 |
+| Ours, 1,160 e-scooters, lambda_F = 0.4 | 41.8 / 53.0 | 46.7 / 52.8 |
+| Ours, 1,160 e-scooters, lambda_F = 0.6 | 41.8 / 52.3 | 46.9 / 52.5 |
+| Ours, 1,160 e-scooters, lambda_F = 0.8 | 41.8 / 51.4 | 47.0 / 52.4 |
+| Ours, 1,160 e-scooters, lambda_F = 1 | 42.0 / 50.9 | 46.8 / 52.7 |
+| Ours, 1,160 shuttles, lambda_F = 0 | 40.8 / 47.2 | 40.7 / 47.2 |
+| Ours, 1,160 shuttles, lambda_F = 0.2 | 40.8 / 47.1 | 40.8 / 47.2 |
+| Ours, 1,160 shuttles, lambda_F = 0.4 | 40.7 / 47.2 | 40.6 / 47.2 |
+| Ours, 1,160 shuttles, lambda_F = 0.6 | 40.7 / 47.2 | 40.6 / 47.1 |
+| Ours, 1,160 shuttles, lambda_F = 0.8 | 40.9 / 47.2 | 40.7 / 47.2 |
+| Ours, 1,160 shuttles, lambda_F = 1 | 40.8 / 47.2 | 40.7 / 47.2 |
+
+Fairness between the areas, test, ours with 300 epochs. Gap = highest area - lowest area, in points:
+
+| Policy | Lowest area (%) | Gap | All riders (%) |
+|---|---|---|---|
+| Nobody repositions | 64.4 | 32.3 | 76.1 |
+| Jusup, p = 0 | 64.7 | 30.3 | 75.6 |
+| Jusup, p = 0.2 (his fairest) | 78.7 | 16.2 | 83.6 |
+| Ours, the mix, lambda_F = 0 | 91.7 | 7.6 | 94.4 |
+| Ours, the mix, lambda_F = 0.8 | 92.7 | 7.0 | 94.6 |
+| Ours, 1,160 cars, lambda_F = 0 | 93.6 | 6.0 | 95.5 |
+| Ours, 1,160 cars, lambda_F = 1 | 94.7 | 4.8 | 96.0 |
+| Ours, 1,160 e-scooters, lambda_F = 0 | 41.9 | 37.7 | 53.8 |
+| Ours, 1,160 e-scooters, lambda_F = 0.8 | 47.0 | 29.8 | 52.4 |
+| Ours, 1,160 shuttles, lambda_F = 0 | 40.7 | 20.6 | 47.2 |
+| Ours, 1,160 shuttles, lambda_F = 0.2 | 40.8 | 20.8 | 47.2 |
+
+The gap must be read together with the lowest area: it is also small when all areas are served badly.
+
+Second utility: riders served / all km of the AVs (Xun Li, 2026-12-30: "This could be another utility to compute fairness"). All km = to the first pickup, with
+riders, repositioning, to a charging site.
+
+| Policy | Riders per 100 km |
+|---|---|
+| Nobody repositions | 67.9 |
+| Jusup, p = 0 to 0.75 | 21.3 to 43.7 |
+| Ours, the mix, 100 epochs | 35.4 to 36.6 |
+| Ours, the mix, 300 epochs | 30.0 to 31.6 |
+
+Km are not in the training reward (lambda_E = 0), so no policy was trained for this utility.
+
+Shapley values, 100 epochs only, in points (lowest area / all riders):
+
+| Part | Value |
+|---|---|
+| 59 shuttles | +3.5 / +8.7 |
+| 744 cars | +72.9 / +67.1 |
+| 357 e-scooters | +9.3 / +13.3 |
+| repositioning | +20.2 / +12.6 |
+| pooling | +36.1 / +29.1 |
+| learned charging | +7.2 / +3.9 |
+| fairness (lambda_F = 0.6) | +0.5 / +0.0 |
+
+- 100 epochs were not enough: with 300 epochs the mix and the cars are clearly better. The mix then also drives more: 20,024 km per date against 16,786.
+- One training per point (Jusup p = 0 and p = 0.2: three), so differences of 1 to 2 points in the lowest area are not certain.
+- The training of the group "repositioning + pooling" was not finished after 100 epochs. With the better result of Jusup's policy (p = 0.2) for this group, learned charging is only +3.1 / +2.4.
+- Not done: the Shapley groups with 300 epochs (15 trainings, they would not have ended before 09:00).
+- Our policies were trained with pooling, Jusup's without, as in his paper.
+
 - The comparison page: training and test side by side, first the lowest service rate of an area and the global one, then trips and riders per trip.
 - A change log for the pooling.
 - Later, not in this plan: the three fleets (point 44), the viewer (point 46), the ideas of Section G.
+
+### Half the fleet: 580 vehicles (2026-12-30)
+
+Asked by Xun Li: half the vehicles, train again, compare Jusup's fairness with ours. Same riders, same 15 test dates, 5 repeats, same mix (30 shuttles, 372 cars, 178 e-scooters). Test, in % of the riders who asked; gap in points.
+
+| Policy | Worst area | Gap | All riders |
+|---|---|---|---|
+| Jusup, no fairness (p = 0) | 44.4 | 44.3 | 61.1 |
+| Jusup with fairness (p = 0.2) | 52.0 | 31.5 | 65.6 |
+| Ours, no fairness (λ = 0) | 68.7 | 24.5 | 78.0 |
+| Ours with fairness (λ = 0.8) | 73.8 | 17.0 | 78.1 |
+
+- Fairness adds 5.1 points to our worst area (1.0 with 1,160 vehicles), better on 15 of 15 dates.
+- Cost: decile 4 falls from 93.2 to 87.4, decile 1 from 78.1 to 75.5, and the vehicles drive 10% more km.
+- Every policy was trained once. Ours: 100 epochs from the policy for 1,160 vehicles. Jusup: from zero with his stopping rule.
+
+### Main policies on all 101 test dates (2026-12-30)
+
+The first tests used 15 of the 101 test dates. The main policies are now also tested on the other 86 dates, 5 repeats
+each. The new dates confirm the first 15. All values in % of the riders who asked; gap = highest minus lowest area, in points.
+
+| Policy, 1,160 vehicles | 15 dates: worst / gap / all | 86 new dates: worst / gap / all | 101 dates: worst / gap / all |
+|---|---|---|---|
+| Nobody repositions | 64.4 / 32.3 / 76.1 | 63.3 / 33.7 / 75.9 | 63.5 / 33.5 / 75.9 |
+| Jusup with fairness (p = 0.2), mean of 3 trainings | 78.7 / 16.2 / 83.6 | 78.4 / 16.3 / 83.7 | 78.5 / 16.3 / 83.7 |
+| Ours without fairness (λ = 0) | 91.7 / 7.6 / 94.4 | 92.1 / 7.2 / 94.5 | 92.0 / 7.2 / 94.5 |
+| Ours with fairness (λ = 0.8) | 92.7 / 7.0 / 94.6 | 93.0 / 6.6 / 94.7 | 93.0 / 6.7 / 94.6 |
+| Only cars, without fairness | 93.6 / 6.0 / 95.5 | 93.6 / 6.0 / 95.4 | 93.6 / 6.0 / 95.4 |
+| Only cars, with fairness (λ = 0.8) | 94.3 / 5.3 / 95.9 | 94.4 / 5.1 / 95.9 | 94.4 / 5.1 / 95.9 |
+
+The Shapley values, the price of fairness and the 580-vehicle tests still use the 15 dates.
