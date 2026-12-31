@@ -121,8 +121,7 @@ class MelMatchingProcess(sim.GlobalMatchingProcess):
         (32) trips of type k: the groups of Groups^k(W_m) (14)-(17), (50). A type without a smallest group (car,
              e-scooter) can also take every part of a group, in the same pickup order
         (36) v and h have the same type, and n_h >= least_k (shuttle 4, car 1, e-scooter 1)
-        (37) dist(y_v, o_(u_1)) <= R
-        (38) B_p - t_(u_p) <= 10 for all p = 1 ... n
+        (37), (38) v is near enough to the first rider: within_reach
         (35) tau_vh = B_n + dist(o_(u_n), s) / speed_k - m"""
         pairs = []
         for k, rules in enumerate(self.rules):
@@ -136,13 +135,23 @@ class MelMatchingProcess(sim.GlobalMatchingProcess):
                     for trip in combinations(group, n):
                         # the route from the first rider on, counted from the first pickup: B_p - B_1 and the arrival
                         route = drive(trip[0].x, trip[0].y, 0.0, trip, rules)
-                        latest = min(u.asked + rules.longest_wait - stop.minute for u, stop in zip(trip, route))
                         km = np.hypot(*(free[:, -2:] * self.side_km - (trip[0].x, trip[0].y)).T)
                         first_pickup = m + km / rules.speed                                                 # (33) B_1
-                        allowed = (km <= rules.first_km) & (first_pickup <= latest + TINY)                  # (37), (38)
+                        # Xun Li let Claude modify (2026-12-31): own method for the pickup limit
+                        allowed = self.within_reach(km, m, trip, route, rules)                              # (37), (38)
                         pairs += [(int(v), trip, minutes) for v, minutes in
                                   zip(free[allowed, 0], first_pickup[allowed] - m + route[-1].minute)]      # (35)
         return pairs
+
+    # Xun Li let Claude modify (2026-12-31): new method, the only place that decides how far away a vehicle may be.
+    def within_reach(self, km, m, trip, route, rules):
+        """Which vehicles are near enough for this trip? True or False per vehicle. km: distance of each vehicle to the
+        first rider, m: current minute, route: the stops of the trip, counted from the first pickup.
+
+        (37) dist(y_v, o_(u_1)) <= R = 834 m
+        (38) B_p - t_(u_p) <= 10 for all p = 1 ... n, with (33) B_1 = m + dist(y_v, o_(u_1)) / speed_k"""
+        latest = min(u.asked + rules.longest_wait - stop.minute for u, stop in zip(trip, route))   # for B_1
+        return (km <= rules.first_km) & (m + km / rules.speed <= latest + TINY)
 
     def best_plan(self, pairs):
         """The chosen pairs (v, h): the most riders and, for the same number of riders, the least minutes.
