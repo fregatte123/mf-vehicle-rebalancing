@@ -2,8 +2,10 @@
 
 # Deciding in turn: code plan
 
-**Status (2027-01-01): step 1 is coded, compared with the old code, trained and tested.** Xun Li: "ok the step 1 should not change the logic of the current version, just refactor to change the structure for the next
+**Status (2027-01-01): step 1 is done. Step 2 is coded, checked, trained and tested. Four orders of the types are trained and tested: the best one (shuttle and car random, e-scooter last) is about as good as the types together, none is better. To discuss (see the end of this file).** Step 1: Xun Li: "ok the step 1 should not change the logic of the current version, just refactor to change the structure for the next
 step". The formulas are in `docs/in_turn_design.md`. This file says only how the code changes, and in which order.
+
+**Decision (Xun Li, 2027-01-02):** the types in turn stay in the code, because they are good for the collaboration of the types. Steps 3, 4 and 5 wait until the best job of every vehicle type is determined (`docs/av_type_jobs.md`).
 
 ## Order (Xun Li, 2027-01-01)
 
@@ -201,3 +203,106 @@ The plan was:
 1. Save the numbers of today first: 3 rounds of training and one test, with a fixed seed.
 2. After the refactor, the same runs must give the same numbers, apart from rounding. The policy is asked three times and not once, so the last digits can differ.
 3. Then one training with 580 vehicles and the test on the 15 dates, as the numbers to compare with in steps 2 to 5.
+
+## Step 2: types in turn, in the training
+
+Xun Li, 2027-01-01: "Start step 2". Changes 1 and 2 of `docs/in_turn_design.md`. They work only with these parameters in `fleet:`, without them everything is as before:
+
+```yaml
+in_turn:
+  vehicle_type_order: [shuttle, car, scooter]
+  matching_of_types: conditional      # or joint
+  types_decide_in_turn: true          # or false
+```
+
+| Function | What it does now |
+|---|---|
+| `match_conditional` | Matches type by type. Each type gets the riders who are left, lines (23), (25), (25b) |
+| `maps_after_turn` | The next type sees the new map of the types before it |
+| `match_trips` | Can match one type alone, with the riders who are left. Every type and step keeps its own solver |
+| `read_turn_settings` | Accepts the two new values and any order of the types. Stops at values that are not coded yet |
+| `vehicles_on_trips` | The last lines of `match_joint`, now used by both matchings |
+
+The test stops with a message when these parameters are set, because the types in turn in the test are step 3. So the policy of step 2 is tested with the test rules of before.
+
+**Checks (2027-01-01):**
+
+- Parameters not set: 3 rounds of training with the same random numbers give exactly the same rewards, maps, gradients and weights as before step 2 (difference 0).
+- 48 matchings of one type were also solved by a separate program, written only for this check: same quality (biggest relative difference 0.000001). No rider is served twice, at most 95% of the free vehicles of a cell are matched, no shuttle group is used more
+  often than it exists.
+- In every step, each type gets the new maps of the types before it and the old maps of itself and of the types after it.
+- The same finished policies in the training model, one morning, riders served of all who ask: 80.9% with the joint matching, 81.4% type by type, 81.4% when the types also see the new maps. For the policy of the faster matching: 82.7, 83.1 and 83.4%. Shuttles serve
+  more riders (about 1,010 to 1,030 instead of 820 to 860), cars and e-scooters fewer.
+
+**Training and test (2027-01-01), 580 vehicles, one training of 100 rounds (9 minutes), 15 test dates, 5 repeats.** In % of the riders who ask:
+
+| Policy | Training: all | Training: lowest area | Test: all | Test: lowest area | Test: gap |
+|---|---|---|---|---|---|
+| Types together, first training | 82.7 | 78.6 | 84.4 | 79.2 | 15.6 |
+| Types together, second training | 81.5 | 79.4 | 84.0 | 80.1 | 12.2 |
+| Types in turn, step 2 | 81.2 | 79.6 | 79.2 | 76.4 | 9.7 |
+
+In the test, step 2 is worse by about 5 points of all riders. Trainings differ by chance by up to 0.5 points, so this is not chance.
+
+Most likely reason: the training gives the shuttles too many riders. Only a new training can prove it. Checked with test scripts, 1 repeat each, the project code is not changed:
+
+- Shuttle riders: 999 per morning in the training model, 142 in the test. Before step 2 it was 818 and 374. A shuttle needs a group of 4 or more riders. In the training, the shuttles choose first among all riders of 20 minutes.
+  In the test, even with the types in turn, they choose first only among the riders who wait in the same minute.
+- Types in turn also in the test: 79.8% with the matching (change 6), 80.0% with matching and decision (changes 6 and 7), instead of 79.1%. So step 3 alone does not repair it.
+- Only the shuttles use the new policy, the other types the one of before: 82.8% instead of 84.3%. Only the cars and e-scooters use the new policy: 81.6%. So the decisions of all types are worse, not only those of the shuttles.
+- The order of the types in the training model, with finished policies and no new training. With the cars first, the training model is closer to the test:
+
+| Riders per morning by shuttle, car, e-scooter | First policy, types together | Policy of step 2 |
+|---|---|---|
+| Training, order shuttle, car, e-scooter | 1,011 / 3,973 / 455 | 999 / 3,862 / 434 |
+| Training, order car, shuttle, e-scooter | 224 / 4,453 / 468 | 162 / 4,303 / 430 |
+| Test | 374 / 4,785 / 493 | 142 / 4,749 / 413 |
+
+  With the cars first, the training model also shows that the policy of step 2 is worse: 75.1% against 78.9% of all riders (test: 79.2% against 84.4%). With the shuttles first, the difference is smaller: 81.2% against 83.4%.
+
+**Random order of the types (Xun Li, 2027-01-01): "change the code add a random option, u can use parameter to controll it", "u can use the old order parameter by special word".** In the training only. The word `random` in `vehicle_type_order`:
+
+| `vehicle_type_order` | Order in every step |
+|---|---|
+| `[shuttle, car, scooter]` | fixed, as before |
+| `random` | all 6 orders, each with the same chance |
+| `[random, random, scooter]` | shuttle and car change places at random, the e-scooter is always last |
+
+Formula. `o_t(1), o_t(2), o_t(3)` = the first, second and third type in step t. With the word `random`, `o_t` is drawn new in every step of 20 minutes, every allowed order with the same chance. Lines (25b) and the decision of change 2 then use `o_t`:
+
+- `delta^(o_t(1))_rs = delta_rs` and `delta^(o_t(n))_rs = delta^(o_t(n-1))_rs - served^(o_t(n-1))_rs` for n = 2, 3
+- `a^k = pi(k, maps, d_t)` for type `k = o_t(n)`: the maps are `mu_(t+1)` for the types `o_t(1), ..., o_t(n-1)`, and `mu_t` for type k and the types after it
+
+Matching and decision of one step use the same order. `draw_type_order` draws it.
+
+Measured before the trainings: the 6 orders in the training model with finished policies, no new training (mean of 3 mornings). In % of the riders who ask; in brackets shuttle riders per morning:
+
+| Order | Types together, 1st training | Types together, 2nd training | Step 2, shuttle first |
+|---|---|---|---|
+| shuttle, car, e-scooter | 83.4 (1,011) | 82.3 (1,009) | 81.2 (999) |
+| car, shuttle, e-scooter | 78.9 (224) | 77.4 (244) | 75.1 (161) |
+| car, e-scooter, shuttle | 77.0 (85) | 75.5 (71) | 73.1 (51) |
+| shuttle, e-scooter, car | 58.2 (1,003) | 58.8 (995) | 57.2 (975) |
+| e-scooter, car, shuttle | 52.5 (88) | 51.7 (85) | 49.1 (90) |
+| e-scooter, shuttle, car | 50.3 (547) | 51.5 (554) | 49.8 (499) |
+| Test | 84.4 (374) | 84.0 (333) | 79.2 (142) |
+
+With the e-scooter before the car, the training model is far from the test: an e-scooter takes 1 rider of a car group, and the training uses average car groups (about 3 riders), so the whole group gets smaller or is lost.
+
+Checks of the random order: with a fixed order, the training gives exactly the same numbers as before (difference 0). In 12,000 drawn steps every order comes up equally often. With random orders, the matchings have the same quality as a separate program, no limit is broken,
+and every type sees the new maps of the types before it.
+
+Xun Li, 2027-01-01: "train the model use different order and test it, the test logic is not changed, same as before, because we just change the training code".
+
+Result (2027-01-01), 580 vehicles, one training of 100 rounds per order, 15 test dates, 5 repeats. In % of the riders who ask; shuttle riders per morning:
+
+| Order in the training | Training: all | Training: lowest area | Training: gap | Test: all | Test: lowest area | Test: gap | Shuttle riders, test |
+|---|---|---|---|---|---|---|---|
+| Types together, 1st training | 82.7 | 78.6 | 14.2 | 84.4 | 79.2 | 15.6 | 374 |
+| Types together, 2nd training | 81.5 | 79.4 | 11.7 | 84.0 | 80.1 | 12.2 | 333 |
+| shuttle, car, e-scooter | 81.2 | 79.6 | 12.8 | 79.2 | 76.4 | 9.7 | 142 |
+| car, shuttle, e-scooter | 77.3 | 73.5 | 17.0 | 82.1 | 79.1 | 12.9 | 471 |
+| **shuttle and car random, e-scooter last** | 79.9 | 76.1 | 16.9 | **83.8** | 77.7 | 16.3 | **485** |
+| all three random | 67.1 | 62.2 | 19.7 | 82.4 | 77.9 | 15.0 | 376 |
+
+The order matters, but no order is better than the types together. The random order of shuttle and car is about as good (trainings differ by chance by up to 0.5 points), its lowest area is about 2 points lower. Training time: 9 minutes, only shuttle and car random took 24 minutes.

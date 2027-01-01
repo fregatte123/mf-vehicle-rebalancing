@@ -405,6 +405,9 @@ class MelFleetModel:
             # late^k_js(theta) of (44) and the cell of station s together: (theta, trips of type k, cells)
             trips['late_end'] = [number(trips['late'][own].T[:, :, None] * end[own]) for own in trips['of_type']]
             trips['riders_from'] = number(trips['riders'].toarray())     # a^k_jrs (20)
+            # Xun Li let Claude modify (2027-01-01): the trips of each type alone, for match_conditional
+            trips['alone'] = [dict({name: trips[name][own] for name in ('type', 'cell', 'station', 'groups', 'riders')},
+                                   demand=trips['demand']) for own in trips['of_type']]
         self.missed_starts = [self.trip_table[0]['late'].shape[1]] * len(self.names)
 
     # Xun Li let Claude modify (2026-12-18): replaces split (equal bands only), the same result for equal bands.
@@ -536,17 +539,44 @@ class MelFleetModel:
     # parts are now the methods below, for one vehicle type each. The results are the same. The methods for deciding
     # in turn that do not exist yet are empty: they only stop the program.
     def read_turn_settings(self, cfg):
-        """The parameters of deciding in turn: fleet.in_turn and fleet.policy_model. Only the values of today work; the
-        program stops at another value, because its method is still empty."""
-        today = dict(vehicle_type_order=self.names, matching_of_types='joint', types_decide_in_turn=False,
-                     cells_decide_in_turn=False, cell_groups='fixed_pattern', demand_for_policy='average',
-                     policy_model='shared')
+        """The parameters of deciding in turn: fleet.in_turn and fleet.policy_model (docs/in_turn_code_plan.md). Without
+        them everything is as before. The program stops at a value whose method is still empty."""
+        before = dict(vehicle_type_order=self.names, matching_of_types='joint', types_decide_in_turn=False,
+                      cells_decide_in_turn=False, cell_groups='fixed_pattern', demand_for_policy='average',
+                      policy_model='shared')
+        # Xun Li let Claude modify (2027-01-01): step 2, types in turn: these values work too, and any order of types
+        new = dict(matching_of_types='conditional', types_decide_in_turn=True)
         asked = dict(cfg.get('in_turn') or {}, policy_model=cfg.get('policy_model', 'shared'))
+        # Xun Li let Claude modify (2027-01-01): the word random: a new order of the types in every step. Alone: of all
+        # types; in the list, as in [random, random, scooter]: of the types that are not in the list, in these places
+        order = asked.get('vehicle_type_order', self.names)
+        order = ['random'] * len(self.names) if order == 'random' else list(order)
+        self.random_places = [place for place, name in enumerate(order) if name == 'random']
+        not_in_list = [name for name in self.names if name not in order]
+        if len(order) != len(self.names) or len(not_in_list) != len(self.random_places):
+            raise SystemExit(f'fleet.in_turn: vehicle_type_order: {order} must have each of {self.names} one time, or '
+                             f'the word random in its place')
+        for place, name in zip(self.random_places, not_in_list):
+            order[place] = name
         for name, value in asked.items():
-            if name not in today or value != today[name]:
+            if name == 'vehicle_type_order':
+                continue
+            if name not in before or value not in (before[name], new.get(name, before[name])):
                 raise SystemExit(f'fleet: {name}: {value} is not coded yet (docs/in_turn_code_plan.md)')
-        self.turn = {**today, **asked}
-        self.type_order = [self.names.index(name) for name in self.turn['vehicle_type_order']]
+        self.turn = {**before, **asked}
+        self.types_in_turn = any(self.turn[name] == value for name, value in new.items())
+        if self.types_in_turn and not (cfg.get('pooling') or {}).get('enabled'):
+            raise SystemExit('fleet.in_turn needs fleet.pooling: enabled: true')
+        self.type_order = [self.names.index(name) for name in order]
+
+    # Xun Li let Claude modify (2027-01-01): new method, the random order of the types
+    def draw_type_order(self):
+        """A new order of the types for one step: the types in the places with the word random change places, every order
+        with the same chance; the other types keep their place. With a fixed order nothing changes."""
+        if self.random_places:
+            types = [self.type_order[place] for place in self.random_places]
+            for place, drawn in zip(self.random_places, torch.randperm(len(types)).tolist()):
+                self.type_order[place] = types[drawn]
 
     def train_step(self, env, policy, step, exploration, policy_optimization, train_matching_model):
         """One training step: go charge/swap, then the matching, then the decisions of each type (idle or reposition,
@@ -556,6 +586,7 @@ class MelFleetModel:
         # Xun Li let Claude modify (2026-12-18): x demand_scale, requests / this fleet's L (--fleet_ratio).
         demand = env.demand_matrix[step] * self.demand_scale             # (1, cells): requests / L
         types = range(len(self.names))
+        self.draw_type_order()                           # Xun Li let Claude modify (2027-01-01): same for 1. and 2.
         # go charge/swap, before the matching
         in_service, to_charge = zip(*[self.go_charge(policy.of_type(k), k, step) for k in types])
         # (18) F^k_i = w^k * sum over b of (1 - pgo_(k,b,i)) * mu^k_(b,i)
@@ -658,10 +689,7 @@ class MelFleetModel:
         if self.pooling:
             trips = self.trip_table[self.first_step + step]
             matched, q = env.mf_matching.match_trips(free, trips, self.idle_floor)   # (23)-(29)
-            # vehicles on each trip (k, j, s) = sum over i of F^k_i * matched^k_i * q^k_ijs, / vehicles of the fleet
-            on_trips = (q * (free * matched)[trips['type']].T).sum(0)
-            of_all_types = (free * matched).sum(0, keepdim=True) / torch.clamp(free.sum(0, keepdim=True), min=1e-12)
-            return SimpleNamespace(matched=matched, of_all_types=of_all_types, trips=trips, q=q, on_trips=on_trips)
+            return self.vehicles_on_trips(free, trips, matched, q)
         # the paper's optimal transport, all types' available vehicles (trips per step each) to the demand
         supply = self.trips * free.sum(0, keepdim=True)
         matched, pickup_shares = env.mf_matching.match_step(supply, demand, self.idle_floor)
@@ -670,9 +698,35 @@ class MelFleetModel:
         return SimpleNamespace(matched=matched.expand(len(self.names), -1), of_all_types=matched,
                                pickup_shares=pickup_shares, od=od, mean_trip_km=(od * self.cell_km).sum(1))
 
+    @staticmethod
+    def vehicles_on_trips(free, trips, matched, q):
+        """The result of a matching with pooling, for the joint and for the conditional matching."""
+        # vehicles on each trip (k, j, s) = sum over i of F^k_i * matched^k_i * q^k_ijs, / vehicles of the fleet
+        on_trips = (q * (free * matched)[trips['type']].T).sum(0)
+        of_all_types = (free * matched).sum(0, keepdim=True) / torch.clamp(free.sum(0, keepdim=True), min=1e-12)
+        return SimpleNamespace(matched=matched, of_all_types=of_all_types, trips=trips, q=q, on_trips=on_trips)
+
+    # Xun Li let Claude modify (2027-01-01): step 2, change 1 of docs/in_turn_design.md (was empty)
     def match_conditional(self, env, step, free, demand):
-        """EMPTY, step 2: type by type in vehicle_type_order, each with the riders who are left (change 1)."""
-        raise NotImplementedError('match_conditional comes in step 2')
+        """Type by type in the order of the step, each with the riders who are left. Returns the same as match_joint.
+        (23) for type k: choose x^k to maximize  sum over i, j in N(i), s of (2 * n^k_js - d_ij) * x^k_ijs
+        (25) sum over i, j in N(i) of a^k_jrs * x^k_ijs <= delta^k_rs            for every start cell r and station s
+        (25b) first type: delta^k_rs = delta_rs; every other type: delta^k_rs of the type before - its served^k_rs
+              served^k_rs = sum over i, j in N(i) of F^k_i * matched^k_i * q^k_ijs * a^k_jrs"""
+        trips = self.trip_table[self.first_step + step]
+        matched, q = torch.zeros_like(free), free.new_zeros(env.num_cells, len(trips['type']))
+        riders_left = trips['demand']                                                         # (25b), first type
+        for k in self.type_order:
+            own = trips['of_type'][k]
+            if not len(own):                             # no possible trip for this type in this step
+                continue
+            matched_all, q_own = env.mf_matching.match_trips(free, trips['alone'][k], self.idle_floor, riders_left)
+            matched[k], q[:, own] = matched_all[k], q_own
+            on_trips = (q_own * (free[k] * matched[k]).detach().reshape(-1, 1)).sum(0).cpu().numpy()
+            to_station = np.eye(riders_left.shape[1])[trips['station'][own]]                  # (trips, stations)
+            served = trips['alone'][k]['riders'].T @ (on_trips.reshape(-1, 1) * to_station)   # served^k_rs
+            riders_left = np.clip(riders_left - served, 0, None)                              # (25b)
+        return self.vehicles_on_trips(free, trips, matched, q)
 
     def after_matching(self, env, k, step, match, in_service, to_charge, new):
         """Type k after the matching, before it repositions. Adds to new (next maps) the vehicles whose trip is finished
@@ -850,9 +904,10 @@ class MelFleetModel:
             return seen                                  # every type sees the maps of the step start
         return self.maps_after_turn(k, seen, new)
 
+    # Xun Li let Claude modify (2027-01-01): step 2, change 2 of docs/in_turn_design.md (was empty)
     def maps_after_turn(self, k, seen, new):
-        """EMPTY, step 2: seen, with the new map of type k (change 2)."""
-        raise NotImplementedError('maps_after_turn comes in step 2')
+        """seen, with mu^k_(t+1) in place of mu^k_t for type k. So the next type sees where type k will stand."""
+        return [new[i] if layer_type == k else seen[i] for i, (layer_type, _) in enumerate(self.layers)]
 
     def reward_of_type(self, k, step, free, match):
         """reward^k: riders served by type k in this step, / riders who ask in the morning; and the riders served per
@@ -1562,6 +1617,8 @@ def main():
         # Xun Li let Claude modify (2026-12-19): fleet.time_window: the environment keeps only the window's demand and
         # OD steps; a later window starts from its first step's demand.
         fleet = MelFleetModel.current
+        if evaluating and fleet.types_in_turn:   # Xun Li let Claude modify (2027-01-01)
+            raise SystemExit('fleet.in_turn: the types in turn in the test come in step 3 (docs/in_turn_code_plan.md)')
         if cfg['training']['horizon'] != fleet.num_steps:
             raise SystemExit(f"training.horizon is {cfg['training']['horizon']}; fleet.time_window "
                              f"{cfg['fleet'].get('time_window')} has {fleet.num_steps} steps: "
