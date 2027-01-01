@@ -2,7 +2,8 @@
 
 # Deciding in turn: code plan
 
-**Status (2027-01-01): not checked by Xun Li, no code.** The formulas are in `docs/in_turn_design.md`. This file says only how the code changes, and in which order.
+**Status (2027-01-01): step 1 is coded, compared with the old code, trained and tested.** Xun Li: "ok the step 1 should not change the logic of the current version, just refactor to change the structure for the next
+step". The formulas are in `docs/in_turn_design.md`. This file says only how the code changes, and in which order.
 
 ## Order (Xun Li, 2027-01-01)
 
@@ -125,13 +126,29 @@ Today `train_step` in `adapters/mel_simulator.py` is one function of about 285 l
   - `separate`: the policy holds three models with the same layers, and `of_type(k)` gives the model of type k. A model learns only from the decisions of its own type. All three are trained together for the same goal
     (reward of all types, constraint, fairness), with the same training method. They are saved in one file.
   - The learned battery limit for go charge/swap is already separate for each type today.
-  - Both are coded in step 1, the default is `shared`. `separate` gets its own run, when the turns are finished, so that we see its effect alone.
+  - Step 1 has only `shared`, the function for `separate` is empty. `separate` gets its own run, when the turns are finished, so that we see its effect alone.
 - **Joint and conditional match** (Xun Li, 2027-01-01: "for the match, later we need to use a new conditional match, this matching is a joint prob"). One function for both:
   - Step 1, joint: `match(all types, free vehicles of all types, all riders)`, called one time. All types are matched together, as today.
   - Step 2, conditional: `match(k, free vehicles of k, riders left)`, called three times. The riders left depend on the types matched before: shuttle; car given shuttle; e-scooter given shuttle and car
     (change 1, lines 23, 25 and 25b).
 - **The test uses the same `decide`.** Today the input of the policy is built in three places: in the training, in the test at the step start, and in the test after a trip.
 - Jusup's files in `safe_mf/` stay as they are. Everything stays in `adapters/mel_simulator.py`.
+
+**Where it is in the code** (Xun Li, 2027-01-01: "try extract them to function. if the logic is not exist , please use a empty function, we will implement it later"). An empty function stops the program with a message. So a
+config with a new value cannot run with the old logic by mistake.
+
+| Parameter | Function that works today | Empty function, comes later |
+|---|---|---|
+| all of `in_turn`, `policy_model` | `read_turn_settings` | |
+| `matching_of_types` | `match_types`, `match_joint` | `match_conditional` (step 2) |
+| `types_decide_in_turn` | `maps_seen_by_next_type` | `maps_after_turn` (step 2) |
+| `cells_decide_in_turn` | `decide_cells`, all cells at once | `cells_decide_in_turn` (step 4) |
+| `cell_groups` | | `groups_fixed_pattern`, `groups_random` (step 4) |
+| `demand_for_policy` | `demand_seen_by_policy` | `demand_left` (step 4) |
+| `policy_model` | `MelFleetPolicy.of_type` | `separate_model` (after step 5) |
+| `random_seed` | | `set_random_seed` (later) |
+
+`after_matching` uses two more functions: `finish_trips` and `refill_batteries`. The test asks the policy in `decide_vehicles`, which calls `decide` for each type.
 
 ## Reward and constraint
 
@@ -142,6 +159,44 @@ Today `train_step` in `adapters/mel_simulator.py` is one function of about 285 l
 - Fairness: unchanged. It needs the riders served per area of all types together.
 
 ## Check of step 1
+
+**Done (2027-01-01), old against new code with the same random numbers:**
+
+- Test, 1 date, two settings (the policy decides about charging, or the rule): all 43 saved tables are equal, in both settings.
+- Training without pooling, three settings, 3 rounds: reward and maps equal apart from rounding (biggest difference of a map 0.0000011).
+- Training with pooling, 3 rounds: riders served 80.557, 66.354, 66.443% with the old code and 80.557, 66.354, 66.456% with the new code. The small difference in round 3 is rounding: the old code with start weights
+  changed by 0.00001% gives 80.553, 66.382, 66.483%.
+
+- One training each, 580 vehicles, other random numbers. Training: riders served 81.0% before and 82.5% after step 1, lowest area 78.1 and 78.8%. Test on the 15 dates: 85.3 and 85.2%, lowest area 79.5 and 80.5%, gap 14.8 and
+  13.9 points.
+
+**Faster training** (Xun Li, 2027-01-01: "yes and can we use matrix to speed it up"): one round needs 8.3 s instead of 16.9 s (580 vehicles). `map_after_reposition` calculated for each battery level again where the vehicles
+land. Now `landing_matrix` is calculated once per target point, and one matrix product moves all battery levels that share it to the next map. The formula is the same. On the same input, the results and the gradients are equal apart
+from rounding (72 calls compared).
+
+**Faster matching in the training** (Xun Li, 2027-01-01: "Yes, build it in"): `solve_from_last_solution` in `mel_matching.py`. From round to round only the free vehicles per cell change. So the solver keeps its solution of each step
+and repairs it in the next round, instead of starting from zero: about 0.8 s per round instead of 4.3 s. The formulas (23)-(27) are the same, and the solutions are equally good (60 problems compared, biggest relative difference
+0.0000000002). Where several matchings are equally good, the solver may choose another one: about 6% of the matched vehicles come from another cell, for the same riders and the same distance.
+
+One training with the faster matching, 580 vehicles: 100 rounds in 8 minutes. Training: riders served 82.7%, lowest area 78.6%. Test on the 15 dates: 84.4%, lowest area 79.2%, gap 15.6 points. In the test this is 0.8 points of
+all riders less than with the old matching (85.2%). A second training with other random numbers: training 81.5%, lowest area 79.4%; test 84.0%, lowest area 80.1%, gap 12.2 points. So both trainings with the faster matching are below
+both with the old matching (85.3 and 85.2%), by about 1 point of all riders.
+
+Why (checked 2027-01-01): a third training with the old matching (and the matrix) gives 84.8% in the test, lowest area 79.0%. So the old matching gives 84.8 to 85.3% (mean 85.1), the faster one 84.0 and 84.4% (mean 84.2).
+Trainings differ by chance by about 0.3 points (standard deviation), so chance explains only a part of the 0.9 points. What is different: the policy learns from matched^k_i, and when several matchings are equally good, the solver decides which
+cells get it. The distance to the mean of 12 random equally good choices is the same for both in one round (0.02 to 0.04), but over 5 rounds 92 to 94% of it stays with the faster matching and 69 to 76% with the old one. So the faster matching
+pulls the policy to the same side again and again. Not the reason: the solutions (equally good), the vehicle types (same riders per type on the same input), the shuttles (a test with the old shuttle decisions stays at 84.4%), and fixed places
+(the two policies lose riders in different cells). That this pull costs the 0.9 points is likely, not proven.
+
+Decided by Xun Li (2027-01-01): "if it is right, we can use it". Checked: 100 rounds in a row for all 12 steps, 132 of the 1,200 matchings also solved with the old call from zero: same quality (biggest relative difference 0.0000000002), no
+limit broken. So the faster matching stays. New trainings are compared with trainings that also used it (84.4 and 84.0% in the test), not with the older ones (84.8 to 85.3%).
+
+Jusup's training with the same faster matching (Xun Li: "if I use faster version, I also need jusup use faster version"), 580 vehicles, p = 0.2, two trainings, test on the same 15 dates with the same rules: 67.9 and 65.8% of all riders (mean
+66.9%), lowest area 56.1%, gap 23.9 points. With his own solver, from zero: 68.4 and 67.1% (mean 67.7%), lowest area 55.8%. Ours is 17.3 points of all riders better with the faster matching and 17.4 points with the old one. Jusup's
+training with the faster matching is a separate script, not in the project code.
+
+The plan was:
+
 
 1. Save the numbers of today first: 3 rounds of training and one test, with a fixed seed.
 2. After the refactor, the same runs must give the same numbers, apart from rounding. The policy is asked three times and not once, so the last digits can differ.
