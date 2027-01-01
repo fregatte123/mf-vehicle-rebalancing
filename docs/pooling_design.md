@@ -1,8 +1,10 @@
 <!-- Xun Li let Claude modify (2026-12-27): new file, the design of the pooling feature. -->
+<!-- Xun Li let Claude modify (2026-12-31): new point 59 and line 54, a vehicle may reposition right after its trip (test). -->
 
 # Pooling: design
 
-**Status (2026-12-29): all points and formula lines are agreed. No code is written.** The code starts only when Xun Li says so.
+**Status (2026-12-30): all points and formula lines are agreed. Not checked: only the charging power of the Holon (point 44).** The code is written part by part,
+each part only when Xun Li says so. Written: the dataset (parts 1a and 1b of `docs/pooling_code_plan.md`).
 
 Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-scooters).
 
@@ -27,7 +29,7 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 | A. Demand in the test | 1, 4-8, 48 | all |
 | B. Building a group | 10-13, 15-17, 49, 50, 52 | all |
 | C. Giving vehicles to groups | 18-23, 25 | all |
-| D. Policy and training | 31, 33, 36, 37, 53, 55, 56 | all |
+| D. Policy and training | 31, 33, 36, 37, 53, 55-58 | all |
 | E. Switch, checks and runs | 39, 43-47 | all |
 | Formula lines (Section 2.0) | 1-53 | all |
 
@@ -47,14 +49,16 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 
 ### A. Demand in the test
 
-#### 1. Number of riders: a Poisson draw, as today · ✅ AGREED
+#### 1. Number of riders: a Poisson draw, made once with the new data · ✅ AGREED
 
-- **Rule:** `riders of a record on a date = Poisson(weight x 10%)`. Drawn once per test date, before the first step, for all records.
+- **Rule:** `riders of a record on a date = Poisson(weight x 10%)`, drawn once for each record and date **when the new data is made** (point 57).
   - `weight` = real count of the station on this date in this time band / number of AToM trips to this station in this band.
-  - The seed is fixed (0). The code does not change (`MelRequestSimulator.init_requests`).
+  - The seed is fixed: 0 for the test data and 1 for the training data. With the same seed, the test riders would be almost copies of the training
+    riders. (Xun Li: "yes to both", 2026-12-29.)
 - **Example:** Poisson(56.5 x 10%) = Poisson(5.65), for example 6 riders.
-- **Not:** no rounding of 5.65, and no new draw in every step.
-- **Basis:** Xun Li: "it looks right ... we don't modify it". Engelhardt et al. 2020 also use Poisson.
+- **Not:** no rounding of 5.65. The simulator does not draw again, it takes every rider of the date exactly once. Poisson(1) would remove 37% of the
+  riders and copy others.
+- **Basis:** Xun Li: "it looks right ... we don't modify it" (the draw), and Xun Li: "yes to all, start the new dataset" (2026-12-29) (its place). Engelhardt et al. 2020 also use Poisson.
 
 #### 4. Start minute: random in the record's 30-minute period · ✅ AGREED
 
@@ -98,20 +102,21 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 - **Rule:** destination = the record's station. Decile = the record's decile. It is the same area, so nothing has to be calculated again.
 - **Basis:** Claude, Xun Li agreed.
 
-#### 7. Minute and point are drawn before the first step, with an own random generator · ✅ AGREED
+#### 7. Minute and point are drawn when the new data is made, with an own random generator · ✅ AGREED
 
-- **Rule:** the order for a test date, all before the first step: (1) Poisson draw of point 1, (2) a minute for each rider, (3) a start point
-  for each rider, (4) sort the riders into the 20-minute steps by the new minute.
-  - The generator has a fixed seed and is separate from the one of point 1.
-- **Why separate:** with the same generator, the Poisson numbers of the later dates would change, against point 1.
+- **Rule:** the order in the script: (1) Poisson draw of point 1, (2) a minute for each rider, (3) a start point for each rider, (4) sort the riders
+  by date and by the new minute into the 20-minute steps.
+  - The generator of (2) and (3) has a fixed seed and is separate from the one of point 1.
+- **So:** all runs and the training groups use exactly the same riders.
 - **Why before the first step:** a rider of the 08:44 record can get 08:33, a step earlier than the record.
-- **Basis:** Xun Li: "first do poisson and then do the spreading", "I agree with 7".
+- **Basis:** Xun Li: "first do poisson and then do the spreading", "I agree with 7", and Xun Li: "yes to all, start the new dataset" (2026-12-29).
 
-#### 8. Spreading has its own switch · ✅ AGREED
+#### 8. The switch for the spreading is the data folder · ✅ AGREED
 
-- **Rule:** `spread_riders: false` means all riders keep the record's minute and point, as today. It does not depend on the pooling switch.
-- **Why:** with both switches off, the test must give today's results (point 39). And we can see the effect of spreading and of pooling alone.
-- **Basis:** Xun Li: "yes I agree 8, we need a switch".
+- **Rule:** the configuration names the data folder (`model.input_data_path`). Old folder: riders as today. New folder: spread riders. There is no extra
+  setting. It does not depend on the pooling switch.
+- **Why:** with the old folder and pooling off, the test must give today's results (point 39). And we can see the effect of pooling alone.
+- **Basis:** Xun Li: "yes I agree 8, we need a switch", and Xun Li: "yes to all, start the new dataset" (2026-12-29).
 
 ### B. Building a group
 
@@ -257,9 +262,28 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 
 #### 22. An e-scooter takes 1 waiting rider, also one out of a group · ✅ AGREED
 
+<!-- Xun Li let Claude modify (2026-12-30): new speed and battery. A 15-minute limit for the ride was added and removed again on the same day. -->
+
 - **Rule:** the rider goes directly to the station. E-scooters are given in the same minute and in the same decision as cars and shuttles.
+  The ride has **no time limit**. The e-scooter must be within 834 m of the rider, like all types (line 37).
+- **Example:** a rider 2 km from the station (8 minutes) can take an e-scooter, and also a rider 8 km away (32 minutes).
 - **Why:** few riders stay alone. Otherwise most of the 357 e-scooters would stand still.
-- **Basis:** Xun Li: "Yes to all" (2026-12-29, points 18-23, 25, 33). Before: only after the own car group was closed.
+- **Attention:** in the old test (1,160 vehicles), 40% of the e-scooter rides would take more than 15 minutes at 15 km/h, 20% more than
+  20 minutes, and the longest 32 minutes. The service rate does not show this.
+- **Speed:** 15 km/h, with and without a rider, the general speed of real human riders. The legal limit for riders in Victoria is 20 km/h.
+  Sources: Pazzini et al. 2022 (204 e-scooters in Trondheim, 15.4 km/h), Kegalle et al. 2025 (e-scooters limited to 20 km/h, 16.7 to 18.1 km/h),
+  Abouelela et al. 2023 (whole trips, about 12 km/h, about 15 km/h in the morning). Without a rider it is an assumption: no source shows this speed.
+- **Battery:** 60 km range, before 30 km. Example vehicle: Segway Max S100 with the 1,033 Wh battery (Segway's page: 80 km at 20 km/h with 85 kg).
+  1,033 Wh / 15.9 Wh per km (Jia and Gao 2025, shared e-scooters in 100 European cities) = 65 km; 60 km leaves a little for the self-driving, whose
+  energy is not known. The swap stays 20 minutes (one step). For the settings: 20 battery bands of 3 km, before 10.
+- **Basis of the speed and the battery:** Xun Li: "escooter speed 15 battery 60 seat 1" (2026-12-30).
+  Before that: "we can use the general speed used by real human ride escoooter", then "ok" to the question if 15 km/h is the
+  right number (2026-12-30). Before, on the same day: 9 km/h ("ok use 9"), from a news article on the Victorian trial (NewsWire, 4 April 2024) and
+  the UK national evaluation of e-scooter trials, section 3.5 (2.2 km in 14 minutes = 9.4 km/h, whole trips).
+- **Settings:** they still have 9 km/h and 30 km. The formula lines (32 in the test, 20-25 in the training) and the code need no change.
+- **Basis of the rule:** Xun Li: "remove 15 min limit" (2026-12-30). Before, on the same day: at most 15 minutes ("we should plus the 15-minute
+  limit, which may affact both training and testing"). Before that: no limit (Xun Li: "Yes to all", 2026-12-29, points 18-23, 25, 33).
+  Before that: only after the own car group was closed.
 
 #### 23. Every minute: first join a driving vehicle, then decide all waiting riders together · ✅ AGREED
 
@@ -287,6 +311,35 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 - **Rule:** the policy decides for each vehicle type where free vehicles go and which vehicles charge. Its network, inputs and outputs stay as
   today. It does not decide who shares a vehicle or which vehicle takes a group: that is a fixed rule (lines 1-42 and 50-51).
 - **Basis:** Xun Li: "yes" (2026-12-29).
+
+#### 59. After a trip, the policy decides again: stay at the station, or move (test only) · ✅ AGREED, details ⬜ NOT CHECKED
+
+- **Old rule (line 52):** after its trip, a vehicle stands at the station until the next step.
+- **New rule, agreed by Xun Li on 2026-12-31 ("Yes, change the test"):** as soon as the trip ends, the policy decides again for this vehicle:
+  stay at the station, or move to a better place. It can move only as far as it can drive before it is free again (line 54).
+- **Example:** a car ends its trip at 06:08. 12 minutes are left until 06:20, so it can drive at most 5 km (25 km/h). At 06:20 it is free at
+  the new place. Before, it stood at the station until 06:20, and without a new trip until 06:40.
+- **Details, added by Claude, ⬜ not checked by Xun Li:**
+  - The policy sees the type, the station and the battery after the trip. Everything else (where the vehicles are, demand, time) is the same
+    as for the other vehicles in this step.
+  - If the policy asks for a longer drive, the vehicle keeps the direction and drives only as far as it can.
+  - If the policy wants the vehicle to charge, it stays at the station. It goes to charge at the next step start, as today.
+- **Not changed:** one trip per vehicle and step, no riders on this drive, the matching, and the training. The training comes later, in its own
+  part: until then the policy does not know that vehicles can leave the station after a trip.
+- **Switch:** `reposition_after_trip: true` in the fleet settings. Without it, everything is as before.
+- **Why:** with 580 vehicles, 63% of the vehicles got no new trip in the first step after their trip. They stood 30 minutes on average until
+  the policy could reposition them (15 test dates, 5 repeats).
+- **First test, 2026-12-31** (580 vehicles, our policy with fairness, not trained for the rule, 15 test dates, 5 repeats), in % of the riders:
+
+  | | Old rule | New rule |
+  |---|---|---|
+  | All areas | 81.5 | 85.3 |
+  | Lowest area | 78.6 | 79.5 |
+  | Gap between the areas, in points | 14.6 | 14.8 |
+  | km of all vehicles per morning | 14,330 | 17,306 |
+
+  Switch off: all saved results are the same as before the change (same random numbers, 5 test dates).
+  Xun Li, 2026-12-31: "good we can accept it".
 
 #### 33. The training gets the groups as a table of averages · ✅ AGREED
 
@@ -370,6 +423,37 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 - **Switch:** with spreading off (point 8), as today.
 - **Basis:** Xun Li: "yes, count at the random minute and street point" (2026-12-29). Found by Claude in the final check.
 
+#### 57. The new data has the same pattern as the old data: one row = one rider, weight 1 · ✅ AGREED
+
+- **Rule:** a new script makes the new data once, in a new folder with the same file names as today. In `days.npz` every row is one rider on one date,
+  with the weight 1, an own minute and an own street point. All other columns are as today. New is only the column with the date.
+
+| | Old data | New data |
+|---|---|---|
+| One row | a record, for all dates | one rider on one date |
+| Weight | for example 56.5 on this date | 1 |
+| Riders | Poisson(56.5 x 10%), for example 6 riders with the same place and minute | 6 rows, each with an own place and minute |
+| Rows, 06:00-10:00, 101 dates | 1,794 | about 658,500 (training), 669,100 (test) |
+
+- **The 10% and the Poisson draw are already in the new rows.** The simulator must not use them again.
+- **Demand per cell** (points 37, 56): the formula of today, counted with the new rows.
+- **OD table:** no new one. The folder has a copy of the old file, because the program always opens it. With pooling on it is not used. So a training
+  with the new data must have pooling on. The code stops with a message if not.
+- **All stations:** the new `days.npz` also has the list of all 60 stations. 2 of them have riders only after 10:00, so they are not in the rows of
+  06:00-10:00. Without the list, the e-scooters could not swap batteries there. (Xun Li: "yes to both", 2026-12-29.)
+- **Old data:** the script `mel_dataset.py` and its files are not changed.
+- **Basis:** Xun Li: "we can make the new spreading data's weight =1, so they have same pattern", "we don't need to create a new OD table", "the old
+  logic should not be changed" (2026-12-29). Xun Li: "yes to all, start the new dataset" (2026-12-29).
+
+#### 58. One place in the code owns the dataset · ✅ AGREED
+
+- **Rule:** one class reads the dataset and publishes methods, mainly `riders_of_date` and `average_riders`. All other code calls only these methods.
+  A new dataset is a new class with the same methods. First the old code is moved without a change of its logic, and every result must be exactly
+  the same as today. Then the new dataset is added.
+- **Not:** no other code reads the columns of `days.npz`.
+- **Basis:** Xun Li: "the original code should extract all the dataset structure to one place and just publish a method, so when we change the
+  dataset, we can just create a new implement", and "yes, write this design into the plan" (2026-12-29).
+
 #### 39. One switch turns pooling on and off · ✅ AGREED
 
 - **Rule:** `pooling: enabled: false` means one rider per trip and today's matching. With pooling and spreading (point 8) both off, the global SR
@@ -380,25 +464,29 @@ Topic: first mile, 06:00-10:00, 1,160 vehicles (59 shuttles, 744 cars, 357 e-sco
 
 #### 43. Three runs show the effect of pooling · ✅ AGREED
 
-| Run | Training | Test | Shows |
-|---|---|---|---|
-| 1 | pooling off | pooling off | the new baseline |
-| 2 | the policy of run 1 | pooling on | the effect of the rule alone |
-| 3 | pooling on | pooling on | the effect of the rule and the learned policy |
+| Run | Training | Test |
+|---|---|---|
+| 1 | no new training: the policy that we have (old data, no pooling, 100 epochs, `morning_fm_station_k100`) | new riders, pooling off |
+| 2 | the same policy | new riders, pooling on |
+| 3 | new training: new riders, pooling on, 100 epochs | new riders, pooling on |
 
-- **Rule:** 100 epochs per training. All three runs have `spread_riders: true`. The old results had it off, so they are not compared with these runs.
-- **Fairness (added 2026-12-29, it was missing):** all three use only the service rate as the goal (`lambda_F: 0`, no penalty). The penalty limit
-  of 60% was chosen for a global SR of about 59%. With pooling the SR is probably much higher, so the limit must be chosen again later.
-- **Trainings:** two, for run 1 and run 3. Run 2 needs only a test.
-- **Basis:** Xun Li: "yes" (2026-12-29). Also "just train 100 epoch", before pooling.
+- **Shows:** run 1 to 2 only the effect of pooling (same policy, same riders). Run 2 to 3 the new training, with pooling and the new riders together.
+- **Attention:** the policy of runs 1 and 2 learned with the old demand numbers. In the test it sees the new ones (point 56).
+- **Fairness:** all three use only the service rate as the goal (`lambda_F: 0`, no penalty). The penalty limit of 60% was chosen for a global SR of
+  about 59%. With pooling the SR is probably much higher, so the limit must be chosen again later.
+- **Trainings:** one, for run 3.
+- **Basis:** Xun Li: "just train 100 epoch", and Xun Li: "yes to all, start the new dataset" (2026-12-29).
 
 #### 44. After that, we compare three fleets · ✅ AGREED
 
-- **Rule:** 59 Navya shuttles (15 seats, 11 km/h), 59 Holon shuttles (15 seats, 25 km/h), or 59 more cars and no shuttle. The other vehicles stay
-  the same. The Holon changes only the speed.
+- **Rule:** 59 Navya shuttles (15 seats, 11 km/h), 59 Holon shuttles (15 seats, 24 km/h, 290 km range), or 59 more cars and no shuttle. The
+  other vehicles stay the same. The car does not change (4 seats, 25 km/h, 330 km range).
+  <!-- Xun Li let Claude modify (2026-12-30): new Holon values. Before: 25 km/h, and "The Holon changes only the speed." -->
 - **Trainings:** the Navya fleet is run 3 of point 43. The other two need an own training each, with pooling on.
-- **Attention:** 25 km/h is the maker's figure. The Holon is not in service yet.
-- **Basis:** Xun Li: "yes" (2026-12-29).
+- **Attention:** 24 km/h is our choice, Holon gives only the top speed (60 km/h). 290 km and the 114 kWh battery are claims of the companies. The 15
+  places are 9 seats and 6 standing places. The Holon is not in normal service yet.
+- **Not checked by Xun Li:** 60 kW charging power for the Holon (Claude's assumption, Holon gives no number).
+- **Basis:** Xun Li: "yes" (2026-12-29), and "shuttle speed 24 battery 290 seats 15 / car not change" (2026-12-30).
 
 #### 45. What the results show · ✅ AGREED
 
@@ -491,7 +579,7 @@ Only the lines with ✅ are agreed. Lines 4, 5, 6, 7, 14, 32 and 36 were changed
 | 11 | `s_(u_p) = s` for every `p = 1..n` | limit 2: one station per group, always the last stop. The start cells and SA1s can be different | ✅ AGREED |
 | 12 | `A_p - t_(u_p) <= 10` for every `p = 1..n` | limit 3: every rider is picked up at most 10 minutes after asking, checked with the assumed times of lines 6 and 7. The 10 is a setting | ✅ AGREED |
 | 13 | `E(g) - A_p - dist(o_(u_p), s) / speed_k <= 5` for every `p = 1..n` | limit 4: own ride to the station minus the direct ride from the own start point is at most 5 minutes. The wait before the pickup is not a detour. The 5 is a setting | ✅ AGREED |
-| 14 | `C^k_u` = all `(g, pos)` with: `g` in `Groups^k_(u-1)`, the groups of type k made so far, `t_u < Tc(g)`, `pos > number of p with A_p <= t_u`, and `insert(g, pos, u)` keeps lines 10-13 | allowed places for the new rider u: in every open group, every position after the riders who are already picked up when u asks (pickup minute `A_p <= t_u`) is tried. `insert(g, pos, u)` = group g with rider u at position pos of its route (in the pictures: g ⊕_π u). The order of the old riders stays. The limits are checked for **all** riders of the new group. C^k_u can be empty. k = vehicle type, car or shuttle Changed 2026-12-29, confirmed by Xun Li, before: every position | ✅ AGREED |
+| 14 | `C^k_u` = all `(g, pos)` with: `g` in `Groups^k_(u-1)`, the groups of type k made so far, `t_u < min(Tc(g), E(g))`, `pos > number of p with A_p <= t_u`, and `insert(g, pos, u)` keeps lines 10-13 | allowed places for the new rider u: in every open group whose vehicle is not yet at the station (`t_u < E(g)`, line 8), every position after the riders who are already picked up when u asks (pickup minute `A_p <= t_u`) is tried. `insert(g, pos, u)` = group g with rider u at position pos of its route (in the pictures: g ⊕_π u). The order of the old riders stays. The limits are checked for **all** riders of the new group. C^k_u can be empty. k = vehicle type, car or shuttle. Changed 2026-12-29, confirmed by Xun Li, before: every position. `E(g)` added 2026-12-29, confirmed by Xun Li ("Yes"), before: only `t_u < Tc(g)`. The code already had this rule, so no result changes | ✅ AGREED |
 | 15 | `(g*, pos*)` = the `(g, pos)` in `C^k_u` with the smallest `L(insert(g, pos, u)) - L(g)` | the place that adds the fewest minutes to the trip. Not the shortest total trip. Same minutes: the group that opened first, then the earlier position | ✅ AGREED |
 | 16 | `Groups^k_u = (Groups^k_(u-1) without g*) + insert(g*, pos*, u)` if `C^k_u` is not empty | the rider joins the chosen group: the old group is replaced by the larger one, all other groups stay. k = vehicle type: cars and shuttles have **separate lists of groups**, made from the same riders with their own seats and speed. E-scooters are not grouped | ✅ AGREED |
 | 17 | `Groups^k_u = Groups^k_(u-1) + the new group (u)` if `C^k_u` is empty | no allowed place: the rider starts a new group. Before the first rider the list is empty. Either line 16 or line 17, so every rider is in exactly one group of each type | ✅ AGREED |
@@ -505,7 +593,7 @@ Only the lines with ✅ are agreed. Lines 4, 5, 6, 7, 14, 32 and 36 were changed
 | 20 | `a^k_jrs = (1 / number of groups in G^k_js) * sum over g in G^k_js of c_r(g)` | training: average riders from cell r on one trip of type k that starts in cell j and goes to station s. `G^k_js` = all finished groups of type k (lines 1-17) of this step, over the 101 training dates, with first pickup in cell j and station s. `c_r(g)` = riders of group g who start in cell r. Shuttle: only groups with 4 or more riders. E-scooter: a = 1 for r = j, else 0. No group: this trip cannot be chosen | ✅ AGREED |
 | 21 | `n^k_js = sum over r of a^k_jrs` | training: average riders on one trip of type k from cell j to station s, all pickup cells together. E-scooter: 1. On 24 training dates: car 2.6, shuttle 4.8 riders per group | ✅ AGREED |
 | 22 | `z_js = number of groups in G^shuttle_js / (101 * 1160)` | training: shuttle groups with 4 or more riders per date that start in cell j and go to station s, / 1160. This is the most shuttle trips that can start there (used in line 26). Only for shuttles: cars and e-scooters can take a group of 1, so for them the riders are the limit (line 25) | ✅ AGREED |
-| 23 | choose `x` to maximize `sum over k, i, j in N(i), s of (2 * n^k_js - d_ij) * x^k_ijs` | training: the goal of the matching. `x^k_ijs` = the unknown: vehicles of type k from cell i that start a trip with first pickup in cell j to station s, / 1160. `N(i)` = cell i and the 8 cells around it. `d_ij` = distance of the two cell centres, side of the map = 1. 2 = `cruising_cost`, as today. Today: `2 - d_ij`, the same with n = 1. **One matching for all three types together**, not one after the other | ✅ AGREED |
+| 23 | choose `x` to maximize `sum over k, i, j in N(i), s of (2 * n^k_js - d_ij) * x^k_ijs` | training: the goal of the matching. `x^k_ijs` = the unknown: vehicles of type k from cell i that start a trip with first pickup in cell j to station s, / 1160. `N(i)` = cell i and the 8 cells around it. `d_ij` = distance of the two cell centres, side of the map = 1. 2 = `cruising_cost`, as today. Today: `2 - d_ij`, the same with n = 1. **One matching for all three types together**, not one after the other. On 2026-12-31 we tried 10 minutes in place of this rule and went back on the same day, because the training took too long (Xun Li: "keep the original raius, do not use time"). One round took 2.5 minutes instead of 20 seconds. | ✅ AGREED |
 | 24 | `sum over j in N(i), s of x^k_ijs <= F^k_i` for all k, i | training: not more trips than free vehicles, for every type and every cell separately. One vehicle makes one trip per step. Vehicles can stay without riders (<=, not =). Today: one limit per cell for all types together | ✅ AGREED |
 | 25 | `sum over k, i, j in N(i) of a^k_jrs * x^k_ijs <= delta_rs` for all r, s | training: every rider is served at most once. For each start cell r and station s, the trips of all three types together take at most the riders who ask. A trip takes riders in every cell of its route, not only in the first. Simplification: when one type takes riders, the average trips of the other types stay as they are | ✅ AGREED |
 | 26 | `sum over i of x^shuttle_ijs <= z_js` for all j, s | training: from first pickup cell j to station s, not more shuttle trips than shuttle groups with 4 or more riders. Checked on 24 training dates: 44 shuttle trips per date with this limit, 99 without it, so 55 trips would have no real group | ✅ AGREED |
@@ -557,7 +645,7 @@ Example: 4 cars arrive at a station. That is 4 / 1160 = 0.345% of all vehicles (
 | 34 | `B_(p+1) = B_p + dist(o_(u_p), o_(u_(p+1))) / speed_k` | test: real minute of the next pickup, p = 1 ... n-1. Same rule as line 7 (straight line, no stop time), but it starts from the real `B_1`. If a rider was taken out of the group, the vehicle drives directly to the next one | ✅ AGREED |
 | 35 | `tau_vh = B_n + dist(o_(u_n), s) / speed_k - m` | test: minutes that vehicle v needs for trip h, from its start in minute m until the station s. It contains the drive to the first rider (L of line 9 does not). Used to choose between plans with the same number of riders (line 39) and to know when the vehicle is free again (line 31) | ✅ AGREED |
 | 36 | `k_v = k_h` and `n_h >= least_k` with k = `k_v`; `least` = 4 (shuttle), 1 (car), 1 (e-scooter) | test, condition 1 of 3 for an allowed pair (v, h): vehicle and trip have the same type, and a shuttle takes only a trip with **4 or more** riders (exactly 4 is allowed). `k_h` = the list of line 32 that the trip comes from. `P_m` = all pairs (v, h) for which lines 36, 37 and 38 hold in minute m. It does not reserve riders for one type: a rider can be in trips of several types. Checked on 3 test dates: 4 or more 76.1% served, more than 4 76.0%. Changed 2026-12-29, confirmed by Xun Li, before: only `k_v = k_h` | ✅ AGREED |
-| 37 | `dist(y_v, o_(u_1)) <= R`, R = 834 m | test, condition 2 of 3 for an allowed pair (v, h): straight line from the real place of the vehicle to the first rider of the trip, same radius for all types, as in the test today. The later pickups have no radius | ✅ AGREED |
+| 37 | `dist(y_v, o_(u_1)) <= R`, R = 834 m | test, condition 2 of 3 for an allowed pair (v, h): straight line from the real place of the vehicle to the first rider of the trip, same radius for all types, as in the test today. The later pickups have no radius. On 2026-12-31 we tried 10 minutes in place of this rule and went back on the same day, because the training took too long (Xun Li: "keep the original raius, do not use time"). In the code: the method `within_reach`. | ✅ AGREED |
 | 38 | `B_p - t_(u_p) <= 10` for all p = 1 ... n | test, condition 3 of 3 for an allowed pair (v, h): every rider of the trip is picked up at most 10 minutes after asking, with the real vehicle and the real start minute. If it fails, a shorter trip of line 32 can still be allowed. It is a safety check: car and shuttle groups always keep it, because they were planned with the same start minute and 834 m (line 50). An e-scooter can break it only for a rider at 834 m who has already waited more than 4.4 minutes. On 3 test dates it removed no pair of any type. With pooling on, this replaces the rule of today (matched only in the first 5 minutes after asking, `waiting_rounds: 5`). With pooling off, the rule of today stays | ✅ AGREED |
 | 39 | `max over x of sum over (v,h) in P_m of (n_h - 0.0001 * tau_vh) * x_vh` | test: the plan with the most riders, and for the same number of riders the one with the least total trip time. One matching for all three types together, once per minute. `x_vh` = 1: vehicle v takes trip h, `n_h` = riders of trip h. Checked on 3 test dates: served 64.6% with 0, 66.7% with 0.0001, 65.2% with 0.05 | ✅ AGREED |
 | 40 | `sum over h with (v,h) in P_m of x_vh <= 1` for every v in `V_m` | test: every free vehicle takes at most one trip in this minute, or none. Together with line 31: at most one trip per vehicle and step | ✅ AGREED |
@@ -567,6 +655,7 @@ Example: 4 cars arrive at a station. That is 4 / 1160 = 0.345% of all vehicles (
 | 51 | `J_u = {(v, pos) : s_v = s_u, m < min(Tc(g_v), E(g_v)), pos > number of p with B_p <= m, insert(g_v, pos, u) keeps lines 10-13}`, `(v*, pos*) = the (v, pos) in J_u with the smallest E(insert(g_v, pos, u)) - E(g_v)`, `g_(v*) = insert(g_(v*), pos*, u)` | test: a waiting rider u joins a vehicle that is already driving. Done in every minute before the groups of line 32 are made, one rider after the other in the order of asking. `J_u` = all allowed pairs (v, pos). v = car or shuttle that got a trip in an earlier minute of this step, g_v = all its riders in pickup order (already in the vehicle or picked up later on this trip), s_v = its station, s_u = station of rider u. pos = place of rider u in this pickup order (1 = first). `number of p with B_p <= m` = riders already in the vehicle in minute m (p = a position in the pickup order, B_p = real minute of this pickup). Tc(g_v) = the group closes (lines 4, 5), E(g_v) = arrival at the station before rider u joins. The limits of lines 10-13 are checked for all riders with the real times B (lines 33, 34), not with the planned times A. The vehicle turns at once (line 7). Same minutes: the smallest vehicle number, then the earlier position. No allowed place: the rider stays in `W_m`. Check on 3 test dates (Claude's calculation, not the simulator): 47% of the served riders join this way | ✅ AGREED |
 | 52 | `E_v = B_n + dist(o_(u_n), s) / speed_k`, `y_v = s`, `free_v = step + ceil(E_v / 20)`, `km_v = (E_v - start_v) * speed_k`, `battery_v = battery_v - km_v` if `km_v <= battery_v`, else the vehicle and all its riders are stranded | test: the vehicle after its trip, with all riders who joined on the way. E_v = minutes from the start of this step until the arrival. free_v = number of the step when it is free again. start_v = minute when it got the trip. The km are the whole route, because the vehicle drives without a stop. Stranded: as today with one rider; the vehicle is not used any more on this day. Check on 3 test dates (Claude's calculation, not the simulator): minutes * speed = length of the route for every trip, and free_v is the same step as with the rule in the code of today | ✅ AGREED |
 | 53 | `served_u = 1 if rider u got a vehicle (line 41 or 51) and is not stranded, else 0`, `SR = sum over u in U of served_u / number of riders in U`, `SR_e = sum over u in U_e of served_u / number of riders in U_e` | test: service rate. U = all riders who ask from 06:00 to 10:00, all test dates together. U_e = those who start in area e (10 deciles and the places without a decile). Every rider counts once and in the own area, also when a trip has riders of different areas. As today, only a trip can now have more than one rider | ✅ AGREED |
+| 54 | `rest_v = 20 * ceil(E_v / 20) - E_v`, `y_v = s + m_v` if `pgo_v <= draw_v < pgo_v + prep_v`, else `y_v = s`, with `length(m_v) <= rest_v * speed_k / 60` | test, point 59, only with the switch `reposition_after_trip`; it replaces `y_v = s` of line 52. rest_v = minutes from the end of the trip until vehicle v is free again, in full minutes. pgo_v, prep_v, m_v = answer of the policy at station s with the battery after the trip: share go charge, share reposition, move in km. draw_v = random number between 0 and 1. speed_k = km/h of an empty vehicle. A longer move is made shorter, the direction stays. Then the movement noise is added, as for every reposition. battery_v is lowered by the km of the drive. Example: E_v = 8, rest_v = 12 minutes, car 25 km/h: at most 5 km | ✅ rule, ⬜ details |
 
 Lines 51-53 were written on 2026-12-29. Now all testing lines are written: 1-5 and 7-17 (same rules as in the training), 50 instead of 6, and 31-42, 51-53. Xun Li, 2026-12-29: list them by category, not one by one.
 Confirmed by Xun Li for the test, 2026-12-29: 1, 2, 3 (riders), 50, 7, 8, 9 (planned times), 4, 5, 10, 11, 12, 13 (limits), 51 (joining), 14-17 (groups), 32 (list of trips), 31 and 33-42 (matching), 52 (after the trip), 53 (service rate). **The testing formula is complete (2026-12-29).** The letter m stays: the minute in which the test is now, counted from the step start (0-19).
@@ -625,7 +714,6 @@ fleet:
     shuttle: {seats: 15, min_group: 4}
     car:     {seats: 4}
     scooter: {seats: 1}
-  spread_riders: true      # point 8
   pooling:
     enabled: true          # point 39; false: one rider per trip, as today
     open_min: 10           # point 11
@@ -636,7 +724,8 @@ fleet:
 
 | Place in `adapters/mel_simulator.py` | Change |
 |---|---|
-| `adapters/mel_dataset.py` | new data file: the allowed street points of each record, with their chances (point 5) |
+| `adapters/mel_riders.py` (new) | the one place that reads the dataset: a class for the old and one for the new data (point 58) |
+| `adapters/mel_dataset_spread.py` (new) | the new data, one row per rider (point 57). `mel_dataset.py` is not changed |
 | `MelRequestSimulator` | an own minute and point for each rider; `save` also writes them, and all pickups of each trip (point 46) |
 | `MelFleetModel.__init__` | demand, start places and riders per area from the spread riders (points 37, 56); the table of the groups (point 33) |
 | `MelMatchingProcess.matching` | groups, insertion and the choice of Section 2.2 |

@@ -1,4 +1,7 @@
 <!DOCTYPE html>
+<!-- Xun Li let Claude modify (2027-01-01): new Section 12.12 (several destinations per cell, problem 4 of the report). -->
+<!-- Xun Li let Claude modify (2026-12-31): Section 12.10, result of the discussion; new Section 12.11 (problem 1 of the report: pickup distance). -->
+<!-- Xun Li let Claude modify (2026-12-31): new Sections 12.9 (waiting + trip time as fairness) and 12.10 (matching that looks ahead). -->
 <!-- Xun Li let Claude modify (2026-12-26): new Section 12.8, the smaller-grid gap (cells with two stations, one point per cell). -->
 <!-- Xun Li let Claude modify (2026-12-19): Section 4e, policy groups and the policy run only on rows holding vehicles. -->
 <!-- Xun Li let Claude modify (2026-12-19): Section 4e updated to what was built (drive at most one step towards the site, charge for the rest of the step). -->
@@ -1132,6 +1135,74 @@ Iglesias et al. 2018 (arXiv 1709.07032); Afèche, Benjaafar &amp; Zhao 2026 (arX
 </table>
 <p class="muted">New symbols: none.</p>
 <p><b>To check:</b> train the same set-up on 25 × 25 and on 42 × 42 with the same matching distance, and compare the memory, the training time, the gap between the training model and the evaluation (global and per area), and the riders served in the evaluation.</p>
+
+<h3>12.9 Waiting time + trip time as a kind of fairness (future work)</h3>
+<!-- Xun Li let Claude modify (2026-12-31): new subsection, idea of Xun Li, recorded to be solved later. -->
+<p><b>The gap.</b> Our fairness counts only <b>whether</b> a rider gets a vehicle (service rate per area). It does not see <b>how long</b> the rider needs to reach the station. A rider who waits 9 minutes and rides 25 minutes counts the same as a rider who waits 1 minute and rides 5 minutes.</p>
+<p><b>The idea.</b> Use the whole time of a rider, <b>waiting for the pickup + time in the vehicle until the station</b>, as the thing that should be fair between areas.</p>
+<table>
+  <tr><th>Rider</th><th>Wait</th><th>Ride</th><th>Whole time</th><th>Service rate today</th><th>With the whole time</th></tr>
+  <tr><td>A</td><td>1 min</td><td>5 min</td><td>6 min</td><td>served</td><td>good</td></tr>
+  <tr><td>B</td><td>9 min</td><td>25 min</td><td>34 min</td><td>served</td><td>bad</td></tr>
+</table>
+<p><b>A published measure for it:</b> the FGT index, Equation 3 of Karner, Pereira and Farber (2024, Transportation). It sets a line for "enough service" and adds up how far each rider is on the wrong side of the line. In its simplest form it is the share of riders on the wrong side, for example with more than 20 minutes.</p>
+<p><b>Open questions:</b></p>
+<ul>
+  <li><b>The line:</b> 20 minutes is our own choice so far, no paper sets it for the first mile in Melbourne.</li>
+  <li><b>Riders without a vehicle:</b> which time do they get? Their time without AVs is known for only some of the records; the others are estimated from the area average.</li>
+  <li><b>Only measure it, or also train for it?</b> The training objective (agreed) counts served riders, not minutes. Changing it needs its own decision.</li>
+  <li><b>Pooling:</b> a shared ride makes the trip longer (detour of at most 5 minutes), so serving more riders and shorter times can pull in different directions.</li>
+</ul>
+<p class="muted">New symbols: none.</p>
+
+<h3>12.10 Matching that looks ahead (future work)</h3>
+<!-- Xun Li let Claude modify (2026-12-31): new subsection, remark of Xun Li that the matching decides only from the current situation. -->
+<p><b>The gap.</b> The matching of the test decides online: every minute it serves the most riders it can see now. It does not know that a car may be more useful where it stands. Example: a car stands where groups often ask, and one rider asks 800 m away. Today the car goes. Three minutes later a group asks at its old place, and the car is gone. Only the repositioning looks ahead, because the policy is trained on whole mornings.</p>
+<p><b>What published methods do.</b> They add the learned worth of the vehicle after the trip to the goal of the matching. Equation 6 of Shah, Lowalekar and Varakantham (2020, AAAI; the time index is left out, \(s'_{i,f}\) is our short name for the new state):</p>
+\[\max_a\ \sum_i\ \sum_{f\in F_i}\big(o_{i,f}+V_i(s'_{i,f})\big)\,a_{i,f}\]
+<p>In their tests on taxi trips in New York (1,000 vehicles, 4 seats, pickup within 5 minutes) this served 23% more riders than the same service without looking ahead. The gain was smaller with more vehicles (6% with 3,000) and with a longer allowed wait (18% with 7 minutes).</p>
+<p><b>Link to the training signal.</b> The training also needs the worth of one more vehicle at each place and time (problem 3 of the report of 2026-12-31). One learned number may serve both. This link is our own idea and not checked.</p>
+<p><b>For the comparison with Jusup:</b> looking ahead would be a part of our method, so the matching of the two methods would no longer be the same.</p>
+<p class="muted">New symbols (of the paper): \(i\) vehicle; \(f\) possible trip with its riders, or no new rider; \(F_i\) trips that vehicle \(i\) can do within the time limits; \(o_{i,f}\) riders of the trip; \(V_i\) learned worth, the riders the vehicle will probably serve later; \(a_{i,f}\) 1 if vehicle \(i\) takes trip \(f\), else 0.</p>
+
+<!-- Xun Li let Claude modify (2026-12-31): result of the discussion of this subsection. -->
+<h4>Discussed on 2026-12-31: left out for now</h4>
+<p><b>The simplest published way is a table.</b> For each time step, cell and vehicle type it holds one number: the average number of riders that one vehicle still serves from now until 10:00, if it stands there now. The average is taken over all vehicles seen there on all training dates. The score of a trip, from Section 5.1 of Tang and others (2021, KDD):</p>
+\[\rho_{ij}=r_j+\gamma^{\Delta t_j}\,V(s_j)-V(s_i)\]
+<p>In words: riders of this trip + number at the place where the trip ends &minus; number at the place where the vehicle stands now. A published table uses only time and place; the vehicle type is our own addition.</p>
+<p><b>Why it is left out:</b></p>
+<ul>
+  <li><b>The repositioning already thinks about later riders</b> (remark of Xun Li). The table could help only inside the same 20 minutes, before the repositioning can react. With 580 vehicles, about 4 of 10 free vehicles get a trip in a step; the policy decides about the other 6.</li>
+  <li><b>The comparison stays fair:</b> Jusup's policy and ours keep the same matching.</li>
+  <li><b>Danger for quiet areas:</b> the score can be below 0. Then a vehicle stays in a good place and a rider in a quiet place gets no vehicle.</li>
+</ul>
+<p><b>Not known:</b> the gain was not measured. One quick check, in which the matching knew all riders of the 20 minutes in advance, served fewer riders (76% instead of 81% of all riders). The reason is not found, so this check proves nothing.</p>
+<p class="muted">New symbols (of the paper): \(\rho_{ij}\) score of vehicle \(i\) for trip \(j\); \(r_j\) in the paper the fare, for us the riders of the trip; \(\Delta t_j\) length of the trip; \(\gamma\) weight of later riders, between 0 and 1; \(V\) the number in the table; \(s_j\) time and place where the trip ends; \(s_i\) time and place of the vehicle now.</p>
+
+<h3>12.11 Pickup distance: the 834 m stay (problem 1 of the report of 2026-12-31, closed)</h3>
+<!-- Xun Li let Claude modify (2026-12-31): new subsection, record of the discussion and the decision of Xun Li. -->
+<p><b>The problem.</b> A vehicle that is more than 834 m from the first rider may not take the trip. The 834 m come from Jusup's setting: 1.5 cells of 556 m. The paper gives no other reason for this number than to prevent long waits for the pickup.</p>
+<p><b>What we tried.</b> A limit in time in place of the distance: a vehicle may take the trip if it arrives within 10 minutes. Same trained policies, 15 test dates, 5 repeats, 580 vehicles:</p>
+<table>
+  <tr><th>Riders served, % of the riders who asked</th><th>Ours, 834 m</th><th>Ours, 10 minutes</th><th>Jusup, 834 m</th><th>Jusup, 10 minutes</th></tr>
+  <tr><td>All areas</td><td>81.5</td><td>94.8</td><td>67.3</td><td>91.1</td></tr>
+  <tr><td>Lowest area</td><td>78.6</td><td>92.7</td><td>53.9</td><td>87.8</td></tr>
+  <tr><td>Gap between the areas, in points</td><td>14.6</td><td>4.7</td><td>30.2</td><td>6.1</td></tr>
+</table>
+<p><b>Why it was taken back.</b> The training would need the same rule. Then one training round takes 2.5 minutes instead of 20 seconds, because the matching has 1.5 million possible choices per morning instead of 114,000. A drive of 5 minutes would still be about 5 times slower in the matching (36 instead of 7 seconds per morning).</p>
+<p><b>Decision of Xun Li (2026-12-31):</b> keep 834 m in the test and the 3 &times; 3 cells in the training. The limit has its own method in the code (<code>within_reach</code> in <code>adapters/mel_matching.py</code>), so it is easy to change later.</p>
+<p class="muted">New symbols: none.</p>
+
+<h3>12.12 Several destinations per cell (future work, problem 4 of the report of 2026-12-31)</h3>
+<!-- Xun Li let Claude modify (2027-01-01): new subsection, idea of Xun Li for later. -->
+<p><b>The gap.</b> The policy gives one move \((x, y)\) per cell, vehicle type and battery group. All vehicles of this group that reposition go to the same place. On average 18 cars leave the same cell together (580 vehicles, test).</p>
+<p><b>Idea of Xun Li (2027-01-01):</b> the policy gives three moves and three numbers. A softmax turns the three numbers into shares, so the vehicles that reposition are split over three places:</p>
+\[w_j=\frac{e^{q_j}}{e^{q_1}+e^{q_2}+e^{q_3}},\qquad \text{share of the idle vehicles that goes to place } j \;=\; p_{rep}\,w_j,\qquad j=1,2,3\]
+<p><b>Example.</b> 10 cars of a cell reposition, the shares are 60%, 30% and 10%: 6 cars go to the first place, 3 to the second and 1 to the third.</p>
+<p><b>The mass flow stays complete:</b> the three shares add up to 1, so no vehicle is lost, and every vehicle still decides once per step.</p>
+<p><b>Trade-off (remark of Xun Li):</b> more places need more outputs of the policy, which are harder to learn. <b>Not checked:</b> whether the three places stay different during the training, and which paper supports this form.</p>
+<p><b>Status:</b> for later. Nothing is changed in the code.</p>
+<p class="muted">New symbols: \(j\) number of the destination; \(q_j\) output of the policy for destination \(j\); \(w_j\) share of destination \(j\) among the vehicles that reposition; \(p_{rep}\) share of the idle vehicles that reposition, as today.</p>
 
 </main>
 </body>
