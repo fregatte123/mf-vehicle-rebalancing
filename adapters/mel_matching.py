@@ -15,6 +15,7 @@ there.
 """
 from itertools import combinations
 
+import highspy   # Xun Li let Claude modify (2027-01-01): the same solver HiGHS, it can keep its last solution
 import numpy as np
 import torch
 from scipy.optimize import Bounds, LinearConstraint, linprog, milp
@@ -277,7 +278,7 @@ class MelOptimalTransport(OptimalTransport):
         unknown, ones = np.arange(len(pair)), np.ones(len(pair))
         # (21) n^k_js = sum over r of a^k_jrs
         per_trip = np.asarray(trips['riders'].sum(1)).ravel()
-        # (23) with the opposite sign, because linprog minimizes: d_ij - 2 * n^k_js.  self.cost = d_ij - 2
+        # (23) with the opposite sign, because the solver minimizes: d_ij - 2 * n^k_js.  self.cost = d_ij - 2
         goal = self.cost[pair] + self.cruising_cost - self.cruising_cost * per_trip[trip]
         x_of_trip = coo_matrix((ones, (trip, unknown)), shape=(count, len(pair))).tocsr()     # sum over i of x^k_ijs
         # left side of (24), one row per type and cell
@@ -292,6 +293,38 @@ class MelOptimalTransport(OptimalTransport):
         return dict(kind=kind, start=start, trip=trip, goal=goal,
                     left=vstack([vehicles, riders[used], x_of_trip[whole]]).tocsr(),
                     right=np.r_[trips['demand'].ravel()[used], trips['groups'][whole]])       # delta_rs, z_js
+
+    # Xun Li let Claude modify (2027-01-01): new method, a faster way to solve (23)-(27); the problem is the same.
+    def solve_from_last_solution(self, lp, right):
+        """The best x of (23)-(27) for the right sides `right` of (24)-(26). lp: trip_limits of one step. From epoch to
+        epoch only F^k_i in (24) changes, so every step keeps its solver, which repairs its last solution until it is
+        the best one again (warm start of the simplex method). In the first epoch it starts from zero. Where several x
+        are equally good, it may find another one than a start from zero."""
+        count, no_limit = len(right), highspy.kHighsInf
+        if 'solver' not in lp:
+            left = lp['left'].tocsc()
+            problem = highspy.HighsLp()
+            problem.num_row_, problem.num_col_ = left.shape
+            problem.col_cost_ = lp['goal']                                                        # (23)
+            problem.col_lower_ = np.zeros(left.shape[1])                                          # (27)
+            problem.col_upper_ = np.full(left.shape[1], no_limit)
+            problem.row_lower_, problem.row_upper_ = np.full(count, -no_limit), right             # (24)-(26)
+            problem.a_matrix_.format_ = highspy.MatrixFormat.kColwise
+            problem.a_matrix_.start_, problem.a_matrix_.index_ = left.indptr, left.indices
+            problem.a_matrix_.value_ = left.data
+            lp['solver'] = highspy.Highs()
+            lp['solver'].setOptionValue('output_flag', False)
+            lp['solver'].passModel(problem)
+        else:
+            lp['solver'].changeRowsBounds(count, np.arange(count, dtype=np.int32), np.full(count, -no_limit), right)
+        solver, best = lp['solver'], highspy.HighsModelStatus.kOptimal
+        solver.run()
+        if solver.getModelStatus() != best:              # once more, from zero
+            solver.clearSolver()
+            solver.run()
+        if solver.getModelStatus() != best:
+            raise RuntimeError(f'the training matching with groups failed: {solver.getModelStatus()}')
+        return np.array(solver.getSolution().col_value)
 
     def match_trips(self, free, trips, idle_floor):
         """One training step with pooling: one matching for all vehicle types together. free: F^k_i of (18), (types,
@@ -310,12 +343,10 @@ class MelOptimalTransport(OptimalTransport):
         if 'limits' not in trips:
             trips['limits'] = self.trip_limits(trips)
         lp, F = trips['limits'], np.clip(np.asarray(free.detach().cpu(), float), 0, None)
-        # solved in vehicles: res.x = scale * x^k_ijs, so the right sides are multiplied by scale
-        res = linprog(lp['goal'], A_ub=lp['left'], b_ub=np.r_[F.ravel(), lp['right']] * self.scale, bounds=(0, None),
-                      method='highs')
-        if res.status != 0:
-            raise RuntimeError(f'the training matching with groups failed: {res.message}')
-        x, kind, start = np.clip(res.x, 0, None), lp['kind'], lp['start']
+        # solved in vehicles: solution = scale * x^k_ijs, so the right sides are multiplied by scale
+        # Xun Li let Claude modify (2027-01-01): starts from the solution of the epoch before (was linprog, from zero)
+        solution = self.solve_from_last_solution(lp, np.r_[F.ravel(), lp['right']] * self.scale)
+        x, kind, start = np.clip(solution, 0, None), lp['kind'], lp['start']
         per_cell = np.zeros_like(F)                                                # sum over j, s of x^k_ijs
         np.add.at(per_cell, (kind, start), x)
         any_trip = per_cell > 1e-9
