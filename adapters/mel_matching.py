@@ -290,14 +290,16 @@ class MelOptimalTransport(OptimalTransport):
         used = np.flatnonzero(riders.getnnz(1))
         # left side of (26), one row per trip of a type with a smallest group (shuttle)
         whole = np.flatnonzero(np.array([rules.least_riders > 1 for rules in self.types])[trips['type']])
+        # Xun Li let Claude modify (2027-01-01): used and groups in place of the right side, the riders can change
         return dict(kind=kind, start=start, trip=trip, goal=goal,
                     left=vstack([vehicles, riders[used], x_of_trip[whole]]).tocsr(),
-                    right=np.r_[trips['demand'].ravel()[used], trips['groups'][whole]])       # delta_rs, z_js
+                    used=used, groups=trips['groups'][whole])                                 # rows of (25), z_js
 
     # Xun Li let Claude modify (2027-01-01): new method, a faster way to solve (23)-(27); the problem is the same.
     def solve_from_last_solution(self, lp, right):
         """The best x of (23)-(27) for the right sides `right` of (24)-(26). lp: trip_limits of one step. From epoch to
-        epoch only F^k_i in (24) changes, so every step keeps its solver, which repairs its last solution until it is
+        epoch only F^k_i in (24) changes (and the riders left in (25), when the types are matched in turn), so every
+        step keeps its solver, which repairs its last solution until it is
         the best one again (warm start of the simplex method). In the first epoch it starts from zero. Where several x
         are equally good, it may find another one than a start from zero."""
         count, no_limit = len(right), highspy.kHighsInf
@@ -326,9 +328,11 @@ class MelOptimalTransport(OptimalTransport):
             raise RuntimeError(f'the training matching with groups failed: {solver.getModelStatus()}')
         return np.array(solver.getSolution().col_value)
 
-    def match_trips(self, free, trips, idle_floor):
+    def match_trips(self, free, trips, idle_floor, riders_left=None):
         """One training step with pooling: one matching for all vehicle types together. free: F^k_i of (18), (types,
         cells); trips: one step of mel_pooling.group_table with a^k_jrs (20), n^k_js (21), z_js (22) and delta_rs (19).
+        Xun Li let Claude modify (2027-01-01): or one type alone, when trips holds only its trips (types in turn). Then
+        riders_left = delta^k_rs, the riders who are still there, replaces delta_rs in (25) (docs/in_turn_design.md).
 
         (23) choose x to maximize  sum over k, i, j in N(i), s of (2 * n^k_js - d_ij) * x^k_ijs
         (24) sum over j in N(i), s of x^k_ijs <= F^k_i                     for every type k and cell i
@@ -345,7 +349,9 @@ class MelOptimalTransport(OptimalTransport):
         lp, F = trips['limits'], np.clip(np.asarray(free.detach().cpu(), float), 0, None)
         # solved in vehicles: solution = scale * x^k_ijs, so the right sides are multiplied by scale
         # Xun Li let Claude modify (2027-01-01): starts from the solution of the epoch before (was linprog, from zero)
-        solution = self.solve_from_last_solution(lp, np.r_[F.ravel(), lp['right']] * self.scale)
+        riders = trips['demand'] if riders_left is None else riders_left           # delta_rs, or delta^k_rs in turn
+        right = np.r_[F.ravel(), riders.ravel()[lp['used']], lp['groups']]         # (24), (25), (26)
+        solution = self.solve_from_last_solution(lp, right * self.scale)
         x, kind, start = np.clip(solution, 0, None), lp['kind'], lp['start']
         per_cell = np.zeros_like(F)                                                # sum over j, s of x^k_ijs
         np.add.at(per_cell, (kind, start), x)
